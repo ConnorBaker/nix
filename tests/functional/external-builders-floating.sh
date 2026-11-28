@@ -170,10 +170,12 @@ nix-store --delete "$known"
 # is one derivation for both builds, so it has no line after the second.
 # From inside `step` a derivation of the outer builds' name is refused too.
 cp floating-scratch.nix "$config_nix" "$sync"
-outPaths=$(build cooperates x68_46-xunil --keep-going --arg variants '[ "o" "p" ]' \
+outPaths=$(build cooperates x68_46-xunil --keep-going --keep-failed --arg variants '[ "o" "p" ]' \
     --argstr nixBinDir "$(dirname "$(type -p nix)")")
 grepQuiet "is being built from inside a build with the same name and output 'out'" "$sync/refused"
 grepQuiet "is being built from inside a build with the same name" "$sync/refused-below"
+# Nothing was made for a build that was refused, so nothing of it is kept.
+[[ -z $(ls "$NIX_STATE_DIR/builds") ]]
 fromBuilder
 [[ $told == "$path" ]]
 fromBuilder
