@@ -41,6 +41,12 @@ public:
      */
     std::shared_ptr<const UnkeyedRealisation> outputInfo;
 
+    /**
+     * Whether `outputInfo` needs a signature by a trusted key to be
+     * registered: not if a trusted substituter supplied it.
+     */
+    CheckSigsFlag checkSigs = CheckSigs;
+
     Co<ExitCode> init();
 
     std::string key() override;

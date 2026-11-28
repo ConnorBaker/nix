@@ -293,7 +293,9 @@ public:
           Whether paths from this store can be used as substitutes
           even if they are not signed by a key listed in the
           [`trusted-public-keys`](@docroot@/command-ref/conf-file.md#conf-trusted-public-keys)
-          setting.
+          setting. The same holds for the
+          [build trace entries](@docroot@/store/build-trace.md#entry)
+          that this store supplies.
         )"};
 
     Setting<int> priority{

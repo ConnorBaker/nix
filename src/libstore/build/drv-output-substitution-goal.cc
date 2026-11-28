@@ -36,12 +36,16 @@ Goal::Co<Goal::ExitCode> DrvOutputSubstitutionGoal::init()
         } catch (std::exception & e) {
             printError(e.what());
             substituterFailed = true;
+            /* Not the one that an earlier substituter supplied and that
+               was ignored: this substituter did not vouch for it. */
+            outputInfo = nullptr;
         }
 
         if (!outputInfo)
             continue;
 
-        if (!sub->config.isTrusted && worker.store.realisationIsUntrusted(Realisation{*outputInfo, this->id})) {
+        checkSigs = sub->config.isTrusted ? NoCheckSigs : CheckSigs;
+        if (checkSigs && worker.store.realisationIsUntrusted(Realisation{*outputInfo, this->id})) {
             warn(
                 "ignoring substitute for build trace '%s' -> '%s' from '%s', as it's not signed by any of the keys in 'trusted-public-keys'",
                 this->id.render(worker.store),
