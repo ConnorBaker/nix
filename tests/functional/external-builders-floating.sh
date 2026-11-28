@@ -140,6 +140,13 @@ fromBuilder
 [[ $variant == k && $state == absent ]]
 [[ ! -e $drv.chroot ]]
 
+# The derivation of the name that the builds below ask for from inside,
+# built here first and its output deleted: its output path is known, and
+# it has to be built again.
+known=$(build cooperates x68_46-xunil --arg variants "[ \"$path\" ]")
+fromBuilder
+nix-store --delete "$known"
+
 # Two more derivations of the name, whose builders start builds from
 # inside their own (see floating-scratch.nix). A derivation of that name
 # is refused there: it would be told the path of the build it is started
@@ -166,6 +173,12 @@ fromBuilder
 for outPath in $outPaths; do
     [[ $(< "$outPath/rpath") == "$outPath" ]]
 done
+
+# Outside those builds the derivation that was refused is built again:
+# its builder is told the path once more, and finds nothing there.
+[[ $(build cooperates x68_46-xunil --arg variants "[ \"$path\" ]") == "$known" ]]
+fromBuilder
+[[ $told == "$path" && $state == absent ]]
 
 # In every document the program was offered, the version is 2 exactly if
 # an output is to be left somewhere else than where the builder is told
