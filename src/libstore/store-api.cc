@@ -549,8 +549,7 @@ bool Store::isValidPath(const StorePath & storePath)
     }
 
     if (diskCache) {
-        auto res = diskCache->lookupNarInfo(
-            config.getReference().render(/*FIXME withParams=*/false), std::string(storePath.hashPart()));
+        auto res = diskCache->lookupNarInfo(diskCacheKey, std::string(storePath.hashPart()));
         if (res.first != NarInfoDiskCache::oUnknown) {
             pathInfoCache->lock()->upsert(
                 storePath,
@@ -564,8 +563,7 @@ bool Store::isValidPath(const StorePath & storePath)
 
     if (diskCache && !valid)
         // FIXME: handle valid = true case.
-        diskCache->upsertNarInfo(
-            config.getReference().render(/*FIXME withParams=*/false), std::string(storePath.hashPart()), 0);
+        diskCache->upsertNarInfo(diskCacheKey, std::string(storePath.hashPart()), 0);
 
     return valid;
 }
@@ -618,7 +616,7 @@ std::optional<std::shared_ptr<const ValidPathInfo>> Store::queryPathInfoFromClie
     }
 
     if (diskCache) {
-        auto res = diskCache->lookupNarInfo(config.getReference().render(/*FIXME withParams=*/false), hashPart);
+        auto res = diskCache->lookupNarInfo(diskCacheKey, hashPart);
         if (res.first != NarInfoDiskCache::oUnknown) {
             if (pathInfoCache)
                 pathInfoCache->lock()->upsert(
@@ -661,7 +659,7 @@ void Store::queryPathInfo(const StorePath & storePath, Callback<ref<const ValidP
                 auto info = fut.get();
 
                 if (diskCache)
-                    diskCache->upsertNarInfo(config.getReference().render(/*FIXME withParams=*/false), hashPart, info);
+                    diskCache->upsertNarInfo(diskCacheKey, hashPart, info);
 
                 if (pathInfoCache)
                     pathInfoCache->lock()->upsert(storePath, PathInfoCacheValue{.value = info});
@@ -688,8 +686,7 @@ void Store::queryRealisation(
 
     try {
         if (diskCache) {
-            auto [cacheOutcome, maybeCachedRealisation] =
-                diskCache->lookupRealisation(config.getReference().render(/*FIXME: withParams=*/false), id);
+            auto [cacheOutcome, maybeCachedRealisation] = diskCache->lookupRealisation(diskCacheKey, id);
             switch (cacheOutcome) {
             case NarInfoDiskCache::oValid:
                 debug("Returning a cached realisation for %s", id.to_string());
@@ -715,11 +712,9 @@ void Store::queryRealisation(
 
                                      if (diskCache) {
                                          if (info)
-                                             diskCache->upsertRealisation(
-                                                 config.getReference().render(/*FIXME withParams=*/false), {*info, id});
+                                             diskCache->upsertRealisation(diskCacheKey, {*info, id});
                                          else
-                                             diskCache->upsertAbsentRealisation(
-                                                 config.getReference().render(/*FIXME withParams=*/false), id);
+                                             diskCache->upsertAbsentRealisation(diskCacheKey, id);
                                      }
 
                                      (*callbackPtr)(std::shared_ptr<const UnkeyedRealisation>(info));
