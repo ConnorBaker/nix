@@ -173,3 +173,7 @@ done
 [[ $(jq -s -c 'map(.version) | unique' "$offered") == "[1,2]" ]]
 jq -e -s 'all(.[]; (.version == 2) == (.hostOutputs != .outputs))' "$offered"
 jq -e -s 'all(.[]; .system != "aarch64-darwin" or .version == 1)' "$offered"
+
+# What the program that left its output in the wrong place put into the
+# store directory under the path's name was no later build's to remove.
+[[ -d $path ]]
