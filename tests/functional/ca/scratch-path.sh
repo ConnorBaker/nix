@@ -53,6 +53,13 @@ done
 # content has another store path, which it has nothing to compare with.)
 [[ $(wc -l < "$told") == 5 && $(sort -u "$told" | wc -l) == 1 ]]
 
+# Here, where a build has no root of its own, that path is made from the
+# derivation, the name and the output. An output can keep it in a form
+# that cannot be rewritten, so what it is made from must not change.
+printf "rewrite:%s:name:out:sha256:%064d:%s:leftover" \
+    "$(basename "$(nix-instantiate "$TEST_ROOT/leftover.nix")")" 0 "$NIX_STORE_DIR" > "$TEST_ROOT/type"
+[[ $(sort -u "$told") == "$NIX_STORE_DIR/$(nix-hash --type sha256 --truncate --base32 --flat "$TEST_ROOT/type")-leftover" ]]
+
 # Rebuilding a floating CA output must see the same $out as the first build:
 # content may depend on it beyond rewritable self references (build ids).
 
