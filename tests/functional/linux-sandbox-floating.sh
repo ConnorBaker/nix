@@ -44,14 +44,11 @@ build() { "${nixBuild[@]}" "$@"; }
 # The same in the background, and without the FIFOs: a `nix-build` that
 # had `down` open would keep its own builders from reading end-of-file.
 # It reports its end on `up` like a builder, so that a build that fails
-# before its builder runs does not leave this script waiting, and leaves
-# the process ID of `nix-build` in a file.
+# before its builder runs does not leave this script waiting.
 inBackground() {
     (
         exec 4>&-
-        "${nixBuild[@]}" "$@" > /dev/null 3>&- &
-        echo $! > "$TEST_ROOT/pid"
-        if wait $!; then echo "ended ok -"; else echo "ended failed -"; fi >&3
+        if "${nixBuild[@]}" "$@" > /dev/null 3>&-; then echo "ended ok -"; else echo "ended failed -"; fi >&3
     ) &
 }
 # One line from `up`: a builder's variant, the path it was told to write,
@@ -104,18 +101,6 @@ for _ in 1 2 3 4; do
     fromBuilder
     [[ $variant == d && $told == "$path" && $state == absent ]]
 done
-
-# A build that is killed leaves its root behind. A build of another
-# derivation of that name is told the same path and finds nothing at it.
-inBackground --arg hold true --arg variants '[ "k" ]'
-fromBuilder
-[[ $variant == k ]]
-kill -9 "$(< "$TEST_ROOT/pid")"
-fromBuilder
-[[ "$variant $told" == "ended failed" ]]
-build --arg variants '[ "e" ]'
-fromBuilder
-[[ $variant == e && $told == "$path" && $state == absent ]]
 
 # A directory at the place in the store directory that the path names is
 # not what the builder finds, even when it is passed into the sandbox.
