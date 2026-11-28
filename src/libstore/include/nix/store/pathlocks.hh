@@ -2,10 +2,43 @@
 ///@file
 
 #include <filesystem>
+#include <map>
+#include <memory>
 
 #include "nix/util/file-descriptor.hh"
 
 namespace nix {
+
+/**
+ * The output locks held by the builds that enclose the current thread's
+ * store connection, each with the derivation of the build that holds it.
+ * Such a build keeps its locks until this thread's work is done, so
+ * waiting for one of them would never end. A thread that does part of
+ * this thread's work must be given them, in a scope of its own.
+ */
+using EnclosingLocks = std::shared_ptr<const std::map<std::filesystem::path, std::string>>;
+
+EnclosingLocks getEnclosingLocks();
+
+struct EnclosingLocksScope
+{
+    explicit EnclosingLocksScope(EnclosingLocks locks);
+    ~EnclosingLocksScope();
+    EnclosingLocksScope(const EnclosingLocksScope &) = delete;
+private:
+    EnclosingLocks previous;
+};
+
+/**
+ * The holder of the lock on `path`, if it is one of the enclosing locks.
+ */
+const std::string * enclosingLockHolder(const std::filesystem::path & path);
+
+/**
+ * Throws a `BuildError` if one of `paths` has an enclosing lock. For a
+ * wait for locks, before the first of them is taken.
+ */
+void refuseEnclosingLocks(const std::set<std::filesystem::path> & paths);
 
 /**
  * Open (possibly create) a lock file and return the file descriptor.

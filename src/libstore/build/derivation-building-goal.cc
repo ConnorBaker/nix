@@ -444,9 +444,7 @@ Goal::Co<DerivationBuildingGoal::Result> DerivationBuildingGoal::tryToBuild()
         return LocalBuildCapability{*localStoreP, ext};
     }();
 
-    auto acquireResources = [&](PathLocks & outputLocks) -> Goal::Co<bool> {
-        trace("trying to build");
-
+    auto lockFiles = [&] {
         /**
          * Output paths to acquire locks on, if known a priori.
          *
@@ -476,6 +474,23 @@ Goal::Co<DerivationBuildingGoal::Result> DerivationBuildingGoal::tryToBuild()
                 }
             }
         }
+        return lockFiles;
+    }();
+
+    /* A build that encloses this request's store connection keeps its
+       output locks until this goal is done: never wait for one. */
+    for (auto & lockFile : lockFiles)
+        if (auto * holder = enclosingLockHolder(lockFile))
+            co_return BuildError(
+                BuildResult::Failure::InputRejected,
+                "cannot build '%s': it needs the lock on '%s', which is held by the build of '%s', "
+                "and this request was made from inside that build",
+                worker.store.printStorePath(drvPath),
+                lockFile.string(),
+                *holder);
+
+    auto acquireResources = [&](PathLocks & outputLocks) -> Goal::Co<bool> {
+        trace("trying to build");
 
         if (!outputLocks.lockPaths(lockFiles, "", false)) {
             Activity act(
@@ -602,7 +617,8 @@ Goal::Co<DerivationBuildingGoal::Result> DerivationBuildingGoal::tryToBuild()
                     .builtOutputs = checkPathValidity(initialOutputs).second,
                 }};
 
-            co_return co_await buildLocally(*cap, inputPaths, initialOutputs, drvOptions, std::move(outputLocks));
+            co_return co_await buildLocally(
+                *cap, inputPaths, initialOutputs, drvOptions, lockFiles, std::move(outputLocks));
         }
 
         co_return std::nullopt;
@@ -866,6 +882,7 @@ Goal::Co<DerivationBuildingGoal::LocalBuildOutcome> DerivationBuildingGoal::buil
     const StorePathSet & inputPaths,
     std::map<std::string, InitialOutput> & initialOutputs,
     const DerivationOptions<StorePath> & drvOptions,
+    const std::set<std::filesystem::path> & lockFiles,
     PathLocks outputLocks)
 {
     co_await yield();
@@ -920,6 +937,7 @@ Goal::Co<DerivationBuildingGoal::LocalBuildOutcome> DerivationBuildingGoal::buil
                 DerivationBuildingGoal & goal;
                 fun<void()> openLogFileFn;
                 fun<void()> closeLogFileFn;
+                EnclosingLocks enclosingLocks;
 
                 DerivationBuildingGoalCallbacks(
                     DerivationBuildingGoal & goal, fun<void()> openLogFileFn, fun<void()> closeLogFileFn)
@@ -960,6 +978,7 @@ Goal::Co<DerivationBuildingGoal::LocalBuildOutcome> DerivationBuildingGoal::buil
                      * daemon thread. Ideally we should reuse the same
                      * Worker to share scheduling state.
                      */
+                    EnclosingLocksScope scope(enclosingLocks);
                     Worker freshWorker{goal.worker.store, goal.worker.evalStore};
                     auto builder = makeRestrictedBuilder(freshWorker, context);
                     daemon::processConnection(
@@ -1008,6 +1027,15 @@ Goal::Co<DerivationBuildingGoal::LocalBuildOutcome> DerivationBuildingGoal::buil
                 .desugaredEnv = std::move(desugaredEnv),
             };
 
+            /* Work for the builder's store connections must not wait for
+               this build's output locks, nor for those of the builds that
+               enclose this one. */
+            auto callbacks = std::make_shared<DerivationBuildingGoalCallbacks>(*this, openLogFile, closeLogFile);
+            auto locks = getEnclosingLocks() ? *getEnclosingLocks() : std::map<std::filesystem::path, std::string>{};
+            for (auto & lockFile : lockFiles)
+                locks.insert_or_assign(lockFile, worker.store.printStorePath(drvPath));
+            callbacks->enclosingLocks = std::make_shared<decltype(locks)>(std::move(locks));
+
             /* If we have to wait and retry (see below), then `builder` will
                already be created, so we don't need to create it again. */
             builder = localBuildCap.externalBuilder
@@ -1018,13 +1046,13 @@ Goal::Co<DerivationBuildingGoal::LocalBuildOutcome> DerivationBuildingGoal::buil
 #else
                           makeExternalDerivationBuilder(
                               makeBuildingStoreFromLocalStore(localBuildCap.localStore),
-                              std::make_shared<DerivationBuildingGoalCallbacks>(*this, openLogFile, closeLogFile),
+                              callbacks,
                               std::move(params),
                               *localBuildCap.externalBuilder)
 #endif
                           : makeDerivationBuilder(
                                 makeBuildingStoreFromLocalStore(localBuildCap.localStore),
-                                std::make_shared<DerivationBuildingGoalCallbacks>(*this, openLogFile, closeLogFile),
+                                callbacks,
                                 std::move(params)
 #ifdef _WIN32
                                     ,

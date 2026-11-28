@@ -12,6 +12,7 @@
 #include "nix/store/build.hh"
 #include "nix/store/store-open.hh"
 #include "nix/store/outputs-query.hh"
+#include "nix/store/pathlocks.hh"
 #include "nix/util/util.hh"
 #include "nix/store/nar-info-disk-cache.hh"
 #include "nix/util/thread-pool.hh"
@@ -259,8 +260,9 @@ void Store::addMultipleToStore(PathsSource && pathsToCopy, Activity & act, Repai
             return info.references;
         },
 
-        [&](const StorePath & path) {
+        [&, enclosingLocks = getEnclosingLocks()](const StorePath & path) {
             checkInterrupt();
+            EnclosingLocksScope enclosingLocksScope(enclosingLocks);
 
             auto & [info_, source_] = *infosMap.at(path);
             auto info = info_;

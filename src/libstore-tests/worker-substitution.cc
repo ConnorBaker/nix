@@ -7,6 +7,9 @@
 #include "nix/store/derivation/full-inputs.hh"
 #include "nix/store/dummy-store-impl.hh"
 #include "nix/store/globals.hh"
+#include "nix/store/local-store.hh"
+#include "nix/store/pathlocks.hh"
+#include "nix/util/file-system.hh"
 #include "nix/util/memory-source-accessor.hh"
 
 #include "nix/store/tests/libstore.hh"
@@ -442,6 +445,41 @@ TEST_F(WorkerSubstitutionTest, floatingDerivationOutputWithDepDrv)
 
     // Verify the goal succeeded
     ASSERT_EQ(upcast_goal(goal)->exitCode, Goal::ecSuccess);
+}
+
+/**
+ * A substitution copies the path on a thread of its own. That thread does
+ * the work of the thread that runs the worker, so it has its enclosing
+ * locks: a substitution that would have to wait for one of them fails.
+ */
+TEST_F(WorkerSubstitutionTest, enclosingLockRefusedOnSubstitutionThread)
+{
+    StringSource dump{std::string_view("Hello, world!")};
+    auto path = substituter->addToStoreFromDump(dump, "hello", FileSerialisationMethod::Flat);
+
+    /* An on-disk store, because that is the kind that locks paths. */
+    AutoDelete delRoot(canonPath(createTempDir(), /*resolveSymlinks=*/true), true);
+    auto localStore =
+        std::make_shared<LocalStore>(ref{std::make_shared<LocalStoreConfig>(delRoot.path(), StoreConfig::Params{})});
+
+    auto substitute = [&] {
+        Worker worker{*localStore, *localStore};
+        worker.getSubstituters = [&]() -> std::list<ref<Store>> { return {substituter}; };
+        auto goal = upcast_goal(worker.makePathSubstitutionGoal(path));
+        worker.run({goal});
+        return goal->exitCode;
+    };
+
+    {
+        std::map<std::filesystem::path, std::string> locks{{localStore->toRealPath(path), "holder.drv"}};
+        EnclosingLocksScope scope(std::make_shared<decltype(locks)>(std::move(locks)));
+        ASSERT_EQ(substitute(), Goal::ecFailed);
+        ASSERT_FALSE(localStore->isValidPath(path));
+    }
+
+    /* Control: outside the scope the same goal, with the same substitute, succeeds. */
+    ASSERT_EQ(substitute(), Goal::ecSuccess);
+    ASSERT_TRUE(localStore->isValidPath(path));
 }
 
 } // namespace nix

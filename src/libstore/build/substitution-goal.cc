@@ -3,6 +3,7 @@
 #include "nix/store/build/worker.hh"
 #include "nix/store/build/substitution-goal.hh"
 #include "nix/store/nar-info.hh"
+#include "nix/store/pathlocks.hh"
 #include "nix/store/worker-settings.hh"
 #include "nix/util/signals.hh"
 #include "nix/util/callback.hh"
@@ -237,9 +238,11 @@ PathSubstitutionGoal::tryToRun(StorePath subPath, nix::ref<Store> sub, std::shar
                        repair = repair,
                        sub,
                        maybeWaker = worker.getCrossThreadWaker(),
-                       maybeWorkerStore = worker.store.weak_from_this()]() mutable {
+                       maybeWorkerStore = worker.store.weak_from_this(),
+                       enclosingLocks = getEnclosingLocks()]() mutable {
         try {
             ReceiveInterrupts receiveInterrupts;
+            EnclosingLocksScope enclosingLocksScope(std::move(enclosingLocks));
 
             /* The Worker might have died while we were starting up. */
             auto workerStore = maybeWorkerStore.lock();

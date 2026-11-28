@@ -87,6 +87,7 @@ private:
         const StorePathSet & inputPaths,
         std::map<std::string, InitialOutput> & initialOutputs,
         const DerivationOptions<StorePath> & drvOptions,
+        const std::set<std::filesystem::path> & lockFiles,
         PathLocks outputLocks);
 
     /**

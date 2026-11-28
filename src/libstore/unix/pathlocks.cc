@@ -73,6 +73,9 @@ bool PathLocks::lockPaths(const std::set<std::filesystem::path> & paths, const s
 {
     assert(fds.empty());
 
+    if (wait)
+        refuseEnclosingLocks(paths);
+
     /* Note that `fds' is built incrementally so that the destructor
        will only release those locks that we have already acquired. */
 
