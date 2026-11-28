@@ -20,10 +20,10 @@ mkdir "$sync"
 mkfifo "$sync/up" "$sync/down"
 exec 3<> "$sync/up" 4<> "$sync/down"
 
-# The external builder. It records what it is offered, and then does what
-# its first argument says. It cannot give a builder a view of the store of
-# its own, so it runs the builder with `out` set to where the output must
-# be left and `told` to the path that a builder would have to see.
+# The external builder. It records what it is offered, then does what its
+# first argument says. It cannot give a builder a view of the store of its
+# own: the builder gets the document's environment, none of this script's,
+# with `out` where the output must be left and `told` the path it would see.
 offered=$TEST_ROOT/offered
 program=$TEST_ROOT/program.sh
 cat > "$program" <<EOF
@@ -35,15 +35,15 @@ if [[ \$1 == version-1-only && \$(jq .version < "\$2") != 1 ]]; then
     exit 1
 fi
 printf "\2\n"
-hostOutputs=\$(jq -r '.hostOutputs | to_entries[] | @sh "export \(.key)=\(.value)"' < "\$2")
+hostOutputs=\$(jq -r '.hostOutputs | to_entries[] | "\(.key)=\(.value)" | @sh' < "\$2")
 tmp=\$(jq -r .tmpDir < "\$2")
 builder=\$(jq -r .builder < "\$2")
 args=\$(jq -r '.args | join(" ")' < "\$2")
-eval "\$(jq -r '.env | to_entries[] | @sh "export \(.key)=\(.value)"' < "\$2")"
-export told=\$out TMPDIR=\$tmp
-if [[ -n \${NIX_REMOTE-} ]]; then export NIX_REMOTE=unix://\$tmp/.nix-socket; fi
-if [[ \$1 != ignores-host-outputs ]]; then eval "\$hostOutputs"; fi
-exec "\$builder" \$args
+eval "vars=(\$(jq -r '.env | to_entries[] | "\(.key)=\(.value)" | @sh' < "\$2"))"
+vars+=("told=\$(jq -r .env.out < "\$2")" "TMPDIR=\$tmp")
+if jq -e .env.NIX_REMOTE < "\$2" > /dev/null; then vars+=("NIX_REMOTE=unix://\$tmp/.nix-socket"); fi
+if [[ \$1 != ignores-host-outputs ]]; then eval "vars+=(\$hostOutputs)"; fi
+exec env -i "\${vars[@]}" "\$builder" \$args
 EOF
 chmod +x "$program"
 
@@ -213,3 +213,9 @@ jq -e -s 'all(.[]; .system != "aarch64-darwin" or .version == 1)' "$offered"
 # What the program that left its output in the wrong place put into the
 # store directory under the path's name was no later build's to remove.
 [[ -d $path ]]
+
+# A builder gets nothing of the environment this script runs in. From
+# `nix develop`, or in a build with structured attributes, that names a
+# file that a builder of config.nix sources; one handed this file fails.
+echo "exit 1" > "$TEST_ROOT/attrs.sh"
+NIX_ATTRS_SH_FILE=$TEST_ROOT/attrs.sh build cooperates x68_46-xunil --arg variants '[ "q" ]'
