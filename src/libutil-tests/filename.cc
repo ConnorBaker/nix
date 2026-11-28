@@ -38,6 +38,8 @@ static_assert(!isFilenameLiteral<".">);
 static_assert(!isFilenameLiteral<"..">);
 static_assert(!isFilenameLiteral<"a/b">);
 static_assert(!isFilenameLiteral<"a\0b">);
+/* Alone, the character is the first and the last of the name at once. */
+static_assert(!isFilenameLiteral<"/">);
 
 TEST(Filename, invalid)
 {
