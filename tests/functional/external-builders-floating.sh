@@ -109,6 +109,12 @@ fromBuilder
 [[ $(jq -r .outputs.out "$offered" | sort -u) == "$path" ]]
 [[ $(jq -r .hostOutputs.out "$offered" | sort -u | wc -l) == 3 ]]
 
+# That path is made from the store directory, the name and the output, and
+# from nothing else. An output can keep it in a form that cannot be
+# rewritten, so what it is made from must not change.
+printf "rewrite:name:out:sha256:%064d:%s:floating" 0 "$NIX_STORE_DIR" > "$TEST_ROOT/type"
+[[ $path == "$NIX_STORE_DIR/$(nix-hash --type sha256 --truncate --base32 --flat "$TEST_ROOT/type")-floating" ]]
+
 # A program that knows only version 1 refuses such a build and says why.
 # It still builds what it built before: an input-addressed derivation.
 expectStderr 1 build version-1-only x68_46-xunil --arg variants '[ "d" ]' \
@@ -175,7 +181,7 @@ outPaths=$(build cooperates x68_46-xunil --keep-going --keep-failed --arg varian
 grepQuiet "is being built from inside a build with the same name and output 'out'" "$sync/refused"
 grepQuiet "is being built from inside a build with the same name" "$sync/refused-below"
 # Nothing was made for a build that was refused, so nothing of it is kept.
-[[ -z $(ls "$NIX_STATE_DIR/builds") ]]
+[[ -d $NIX_STATE_DIR/builds && -z $(ls "$NIX_STATE_DIR/builds") ]]
 fromBuilder
 [[ $told == "$path" ]]
 fromBuilder
