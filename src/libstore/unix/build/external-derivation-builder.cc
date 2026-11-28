@@ -24,11 +24,55 @@ struct ExternalDerivationBuilder : UnixDerivationBuilderImpl
         experimentalFeatureSettings.require(Xp::ExternalBuilders);
     }
 
+    /**
+     * For a derivation whose output paths are not known: the directory
+     * `<drv>.chroot` in the store directory. Only this derivation's
+     * build uses it, and the program leaves the outputs under it (see
+     * `realPathInHost`). Unset otherwise.
+     */
+    std::optional<AutoDelete> ownRoot;
+
+    bool fallbackOutputsUnderOwnRoot() override
+    {
+        /* A builder for a Darwin system cannot be given a view of the
+           store of its own, so a program that runs it has it write at
+           the path it is told. There that path stays the derivation's
+           alone. This is a guard on the name of the system; what binds
+           a program is in the documentation of `external-builders`. */
+        return !drv.platform.ends_with("-darwin");
+    }
+
+    std::filesystem::path realPathInHost(const StorePath & p) override
+    {
+        return ownRoot ? ownRoot->path() / "outputs" / p.to_string() : store->toRealPath(p);
+    }
+
     void prepareSandbox() override
     {
         /* Sandboxing (including uid-range support) is the external
            builder's responsibility; don't reject derivations the
            local platform could not sandbox itself. */
+
+        if (!derivationType.hasKnownOutputPaths() && fallbackOutputsUnderOwnRoot()) {
+            /* The root has the name of a chroot builder's, which the
+               garbage collector leaves alone while the derivation is
+               being built. The goal holds this derivation's output
+               locks, so nothing else is using it.
+
+               The directory itself stays ours, as a chroot builder's
+               does: the store directory is writable by the build
+               users' group, and a build user that owned an entry of it
+               could replace the entry while we resolve paths through
+               it. The program gets a subdirectory. It reaches that by
+               path, as the build user, so unlike a chroot builder's
+               this directory has to be searchable. */
+            std::filesystem::path dir = store->toRealPath(drvPath) + ".chroot";
+            deletePath(dir);
+            ownRoot.emplace(dir);
+            createDir(dir, 0711);
+            createDir(dir / "outputs", 0700);
+            chownToBuilder(dir / "outputs");
+        }
     }
 
     std::filesystem::path tmpDirInSandbox() override
@@ -48,7 +92,12 @@ struct ExternalDerivationBuilder : UnixDerivationBuilderImpl
     {
         auto json = nlohmann::json::object();
 
-        json.emplace("version", 1);
+        /* Version 2: the program must leave an output at its
+           `hostOutputs` path, which is not where `outputs`, the path
+           the builder must see, is in the store directory. Only such
+           builds are version 2, so that a program that knows version 1
+           keeps running what it runs today and refuses the rest. */
+        json.emplace("version", ownRoot ? 2 : 1);
         json.emplace("builder", drv.builder);
         json.emplace("drvPath", store->printStorePath(drvPath));
         {
@@ -87,6 +136,12 @@ struct ExternalDerivationBuilder : UnixDerivationBuilderImpl
             for (auto & i : scratchOutputs)
                 l.emplace(i.first, store->printStorePath(i.second));
             json.emplace("outputs", std::move(l));
+        }
+        {
+            auto l = nlohmann::json::object();
+            for (auto & i : scratchOutputs)
+                l.emplace(i.first, realPathInHost(i.second).native());
+            json.emplace("hostOutputs", std::move(l));
         }
 
         // TODO(cole-h): writing this to stdin is too much effort right now, if we want to revisit

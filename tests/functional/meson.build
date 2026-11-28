@@ -104,6 +104,7 @@ suites = [
       'export.sh',
       'external-builders.sh',
       'external-builders-decline.sh',
+      'external-builders-floating.sh',
       'extra-sandbox-profile.sh',
       'fetchClosure.sh',
       'fetchGit.sh',

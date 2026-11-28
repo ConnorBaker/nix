@@ -15,7 +15,7 @@ requiresUnprivilegedUserNamespaces
 # As in linux-sandbox.sh: $SHELL is bind-mounted with the Nix store.
 if [[ ! $SHELL =~ /nix/store ]]; then skipTest "Shell is not from Nix store"; fi
 
-enableFeatures "ca-derivations"
+enableFeatures "ca-derivations external-builders"
 
 export NIX_STORE_DIR=/my/store
 export NIX_REMOTE=$TEST_ROOT/store0
@@ -118,3 +118,20 @@ mkdir "$realStore/$(basename "$path")"
 build --arg variants '[ "s" ]' --option extra-sandbox-paths "$path=$realStore/$(basename "$path")"
 fromBuilder
 [[ $variant == s && $told == "$path" && $state == absent ]]
+
+# An external builder that declines such a build was offered the path
+# that the builder is then told here.
+declines=$TEST_ROOT/declines.sh
+cat > "$declines" <<EOF
+#! $SHELL -e
+PATH=${PATH@Q}
+jq -r .outputs.out < "\$1" > $TEST_ROOT/offered
+printf "\2\n"
+exit 222
+EOF
+chmod +x "$declines"
+# shellcheck disable=SC2154
+build --arg variants '[ "h" ]' \
+    --external-builders "[{\"systems\": [\"$system\"], \"program\": \"$declines\", \"args\": []}]"
+fromBuilder
+[[ $variant == h && $told == "$path" && $(< "$TEST_ROOT/offered") == "$path" ]]

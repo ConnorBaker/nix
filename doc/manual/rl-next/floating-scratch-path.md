@@ -15,3 +15,8 @@ Outputs that keep their provisional path in a form that cannot be rewritten chan
 
 Without a sandbox and on macOS the provisional path still depends on the derivation.
 There it is now removed before a build and after a build that succeeded, so the files of a failed attempt no longer end up in the output of the next one.
+
+An [external builder](@docroot@/command-ref/conf-file.md#conf-external-builders) is given such a root too, except for a Darwin system.
+The JSON document passed to it has a new field, `hostOutputs`, which says where the program must leave each output, and its `version` is 2 when that is not where `outputs` says.
+A program that accepts a version 2 document must run the builder so that the location the builder writes as `outputs.<name>` is one that no other build can see or write.
+A program that knows only version 1 must refuse the document.

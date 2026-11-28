@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+
+# Which path a floating content-addressed build is told to write when an
+# external builder runs it, and where the program must leave the output.
+
+source common.sh
+
+TODO_NixOS
+
+needLocalStore "'--external-builders' can’t be used with the daemon"
+
+enableFeatures "ca-derivations external-builders"
+
+# Builders talk to this script over two FIFOs, as in
+# linux-sandbox-floating.sh: nothing here sleeps or has a deadline, and if
+# two builds that must run at once are run one after the other, the script
+# waits for the second one for ever.
+sync=$TEST_ROOT/sync
+mkdir "$sync"
+mkfifo "$sync/up" "$sync/down"
+exec 3<> "$sync/up" 4<> "$sync/down"
+
+# The external builder. It records what it is offered, and then does what
+# its first argument says. It cannot give a builder a view of the store of
+# its own, so it runs the builder with `out` set to where the output must
+# be left and `told` to the path that a builder would have to see.
+offered=$TEST_ROOT/offered
+program=$TEST_ROOT/program.sh
+cat > "$program" <<EOF
+#! $SHELL -e
+PATH=${PATH@Q}
+jq -c '{system, version, outputs, hostOutputs}' < "\$2" >> $offered
+if [[ \$1 == version-1-only && \$(jq .version < "\$2") != 1 ]]; then
+    echo "unsupported build.json version"
+    exit 1
+fi
+printf "\2\n"
+hostOutput=\$(jq -r .hostOutputs.out < "\$2")
+builder=\$(jq -r .builder < "\$2")
+args=\$(jq -r '.args | join(" ")' < "\$2")
+eval "\$(jq -r '.env | to_entries[] | @sh "export \(.key)=\(.value)"' < "\$2")"
+export told=\$out
+if [[ \$1 != ignores-host-outputs ]]; then out=\$hostOutput; fi
+exec "\$builder" \$args
+EOF
+chmod +x "$program"
+
+# build <what the program does> <system> <arguments>
+build() {
+    local mode=$1 system=$2
+    shift 2
+    nix-build --no-out-link ./floating-scratch.nix --argstr sync "$sync" --argstr name floating \
+        --argstr system "$system" \
+        --external-builders "[{\"systems\": [\"$system\"], \"program\": \"$program\", \"args\": [\"$mode\"]}]" \
+        "$@"
+}
+# The same in the background, and without the FIFOs: a `nix-build` that
+# had `down` open would keep its own builders from reading end-of-file.
+# It reports its end on `up` like a builder, so that a build that fails
+# before its builder runs does not leave this script waiting.
+inBackground() {
+    (
+        exec 4>&-
+        if build "$@" > /dev/null 3>&-; then echo "ended ok -"; else echo "ended failed -"; fi >&3
+    ) &
+}
+# One line from `up`: a builder's variant, the path it was told to write,
+# and whether something was there when it started.
+fromBuilder() { read -r variant told state <&3; }
+
+# One build, held. The store directory has nothing named after the path
+# the builder was told, and no lock file but the derivation's own.
+inBackground cooperates x68_46-xunil --arg hold true
+fromBuilder
+[[ $variant == a && $state == absent ]]
+path=$told
+[[ ! -e $path ]]
+for lock in "$NIX_STORE_DIR"/*.lock; do
+    [[ $lock == *-floating.drv.out.lock ]]
+done
+# The place to leave the output is in a directory of the program's own
+# under the build's root. The root is not the program's, only searchable.
+root=$(echo "$NIX_STORE_DIR"/*-floating.drv.chroot)
+[[ $(jq -r .hostOutputs.out "$offered") == "$root/outputs/$(basename "$path")" ]]
+[[ $(stat -c %a "$root" "$root/outputs" | tr '\n' ' ') == "711 700 " ]]
+echo go >&4
+fromBuilder
+[[ "$variant $told" == "ended ok" ]]
+
+# Two more derivations of that name in one `nix-build`. Both builders are
+# running before either is let go, and both were told the path above. (A
+# builder fails if its output is there already, so they wrote apart.)
+inBackground cooperates x68_46-xunil --arg hold true --arg variants '[ "b" "c" ]' --max-jobs 2
+for _ in b c; do
+    fromBuilder
+    [[ $variant != ended && $told == "$path" && $state == absent ]]
+done
+echo go >&4
+echo go >&4
+fromBuilder
+[[ "$variant $told" == "ended ok" ]]
+
+# The program was offered that one path three times, each time with a
+# place of its own to leave the output.
+[[ $(jq -r .outputs.out "$offered" | sort -u) == "$path" ]]
+[[ $(jq -r .hostOutputs.out "$offered" | sort -u | wc -l) == 3 ]]
+
+# A program that knows only version 1 refuses such a build and says why.
+# It still builds what it built before: an input-addressed derivation.
+expectStderr 1 build version-1-only x68_46-xunil --arg variants '[ "d" ]' \
+    | grepQuiet "unsupported build.json version"
+build version-1-only x68_46-xunil --arg variants '[ "d" ]' --arg inputAddressed true
+fromBuilder
+[[ $variant == d ]]
+
+# A program that leaves the output where the builder was told to write
+# it, not where it was told to leave it: the build fails.
+expectStderr 1 build ignores-host-outputs x68_46-xunil --arg variants '[ "e" ]' \
+    | grepQuiet "failed to produce output path"
+fromBuilder
+[[ $variant == e ]]
+
+# For a Darwin system a derivation keeps the path that is its alone.
+build cooperates aarch64-darwin --arg variants '[ "f" "g" ]'
+fromBuilder
+other=$told
+fromBuilder
+[[ $told != "$other" && $told != "$path" && $other != "$path" ]]
+
+# A root that a killed build left behind, with something where the output
+# is to be left: the next build of that derivation finds nothing there,
+# and its root goes with it.
+drv=$(nix-instantiate ./floating-scratch.nix --argstr sync "$sync" --argstr name floating \
+    --argstr system x68_46-xunil --arg variants '[ "k" ]')
+mkdir -p "$drv.chroot/outputs/$(basename "$path")"
+build cooperates x68_46-xunil --arg variants '[ "k" ]'
+fromBuilder
+[[ $variant == k && $state == absent ]]
+[[ ! -e $drv.chroot ]]
+
+# In every document the program was offered, the version is 2 exactly if
+# an output is to be left somewhere else than where the builder is told
+# to write it; and for a Darwin system it never is.
+[[ $(jq -s -c 'map(.version) | unique' "$offered") == "[1,2]" ]]
+jq -e -s 'all(.[]; (.version == 2) == (.hostOutputs != .outputs))' "$offered"
+jq -e -s 'all(.[]; .system != "aarch64-darwin" or .version == 1)' "$offered"
