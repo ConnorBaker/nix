@@ -157,10 +157,10 @@ A *deterministic* content-addressing derivation should produce outputs with the 
   If provisional outputs paths are randomly chosen, we are in the second branch of part (1).
   The builder *must* not let the random input affect the final outputs it produces, and multiple builds may be performed and the compared in order to ensure that this is in fact the case.
 
-  Nix chooses provisional output paths deterministically.
+  Nix chooses provisional output paths deterministically, except for a derivation whose builder is declared impure: that builder is told another, random path at every build.
   Where the builder writes its outputs under a root of its own, as in a sandboxed build on Linux, the provisional path of an output depends only on the store directory and on the names of the derivation and of the output, so derivations with the same name are given the same provisional paths.
   Elsewhere it also depends on the derivation.
-  A derivation is thus given the same provisional paths at every build that is done in the same of these two ways.
+  A derivation is thus given the same provisional paths at every build with such a root, and the same ones at every build without one; the two sets differ.
 
   When an output is registered, each occurrence of a provisional path in it is replaced by the final path of the output it stands for, whichever build wrote those bytes.
   A provisional path thus means "this output of the build that registers these bytes".

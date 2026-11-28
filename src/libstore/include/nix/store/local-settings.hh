@@ -717,7 +717,8 @@ public:
           `hostOutputs` gives the place on this machine where *program* must leave that output when the build is done.
           `version` is 2 if that place is not where the `outputs` path is in `realStoreDir`, for some output, and 1 otherwise.
 
-          It is 2 for a floating content-addressing derivation, unless the derivation is for a Darwin system.
+          It is 2 for a floating content-addressing derivation, unless the derivation is impure or is for a Darwin system.
+          (The builder of an impure derivation is told a random path, and its document has version 1.)
           The paths in `outputs` then do not depend on the derivation, so that two builds running at the same time can have the same ones, and each `hostOutputs` path is in a directory that exists, belongs to the user that *program* runs as, and is used by this build alone.
           A program that accepts a version 2 document must run the builder so that the location the builder writes as `outputs.<name>` is one that no other build can see or write.
           If it cannot, it must refuse the document.
