@@ -11,10 +11,10 @@ needLocalStore "'--external-builders' can’t be used with the daemon"
 
 enableFeatures "ca-derivations external-builders recursive-nix impure-derivations"
 
-# Builders talk to this script over two FIFOs, as in
-# linux-sandbox-floating.sh: nothing here sleeps or has a deadline, and if
-# two builds that must run at once are run one after the other, the script
-# waits for the second one for ever.
+# Builders talk to this script over two FIFOs, as linux-sandbox-floating.sh
+# says: it reads the line of every builder it holds before it checks one, so
+# that they end if it stops. Nothing here sleeps or has a deadline: if two
+# builds that must run at once do not, it waits for the second one for ever.
 sync=$TEST_ROOT/sync
 mkdir "$sync"
 mkfifo "$sync/up" "$sync/down"
@@ -95,10 +95,10 @@ fromBuilder
 # running before either is let go, and both were told the path above. (A
 # builder fails if its output is there already, so they wrote apart.)
 inBackground cooperates x68_46-xunil --arg hold true --arg variants '[ "b" "c" ]' --max-jobs 2
-for _ in b c; do
-    fromBuilder
-    [[ $variant != ended && $told == "$path" && $state == absent ]]
-done
+read -r variant first <&3
+[[ $variant != ended ]]
+fromBuilder
+[[ $variant != ended && "$first $told $state" == "$path absent $path absent" ]]
 echo go >&4
 echo go >&4
 fromBuilder

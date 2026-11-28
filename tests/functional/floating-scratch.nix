@@ -1,9 +1,9 @@
 # Floating content-addressed derivations (input-addressed or impure ones
 # with `inputAddressed` or `impure`), one per element of `names` and of
-# `variants`. A builder makes its `outputs` and then writes one line to the
-# FIFO `up` in the directory `sync`: its variant, the path it was told for
-# `out`, and whether something was there when it started. If `hold` is set it then
-# reads a word from the FIFO `down`. `cmd` runs last.
+# `variants`. A builder makes its `outputs` and writes one line to the FIFO
+# `up` in the directory `sync`: its variant, the path it was told for `out`,
+# and whether something was there when it started. With `hold` it has opened
+# the FIFO `down` before that and then reads a word from it. `cmd` runs last.
 #
 # A test's external builder program that cannot give a builder a view of
 # the store of its own sets `out` to where the output is to be left, and
@@ -67,8 +67,9 @@ map (
         if [ -e $out ]; then state=exists; else state=absent; fi
         for o in $outputs; do mkdir ''${!o}; done
         echo $variant > $out/variant
+        ${if hold then "exec 9< $sync/down" else ""}
         echo "$variant ''${told:-$out} $state" > $sync/up
-        ${if hold then "read -r word < $sync/down" else ""}
+        ${if hold then "read -r word <&9" else ""}
         ${cmd}
         ${if nixBinDir == null then "" else nested}
         ${if deep then below else ""}
