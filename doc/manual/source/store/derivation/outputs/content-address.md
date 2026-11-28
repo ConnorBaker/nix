@@ -157,6 +157,14 @@ A *deterministic* content-addressing derivation should produce outputs with the 
   If provisional outputs paths are randomly chosen, we are in the second branch of part (1).
   The builder *must* not let the random input affect the final outputs it produces, and multiple builds may be performed and the compared in order to ensure that this is in fact the case.
 
+  Nix chooses provisional output paths deterministically: a derivation is given the same ones every time it is built on a machine.
+  Where the builder writes its outputs under a root of its own, as in a sandboxed build on Linux, the provisional path of an output depends only on the store directory and on the names of the derivation and of the output, so derivations with the same name are given the same provisional paths.
+  Elsewhere it also depends on the derivation.
+
+  When an output is registered, each occurrence of a provisional path in it is replaced by the final path of the output it stands for, whichever build wrote those bytes.
+  A provisional path thus means "this output of the build that registers these bytes".
+  Bytes that hold the provisional path of another build of the same name (text passed on through recursive Nix, or compressed data in which the path was hidden when that other output was registered) come to refer to the output that now contains them.
+
 ### Floating versus Fixed
 
 While the distinction between content- and input-addressing is one of *mechanism*, the distinction between fixed and floating content addressing is more one of *policy*.

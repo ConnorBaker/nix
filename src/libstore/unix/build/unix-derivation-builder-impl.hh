@@ -150,6 +150,18 @@ protected:
         return true;
     }
 
+    /**
+     * Whether an output whose final path is not known is written under
+     * a root that only this derivation's build uses (`realPathInHost`).
+     * The fallback path that the builder is told for such an output
+     * then names nothing on the host, and does not have to be unique to
+     * the derivation (`makeFallbackPath`).
+     */
+    virtual bool fallbackOutputsUnderOwnRoot()
+    {
+        return false;
+    }
+
 public:
 
     std::optional<Descriptor> startBuild() override;
@@ -359,8 +371,8 @@ private:
     StorePath makeFallbackPath(const StorePath & path);
 
     /**
-     * Make a path to another based on the output name along with the
-     * derivation hash.
+     * Make a path to another based on the output name, and on the
+     * derivation hash unless `fallbackOutputsUnderOwnRoot()`.
      *
      * @todo Add option to randomize, so we can audit whether our
      * rewrites caught everything

@@ -342,12 +342,13 @@ std::optional<Descriptor> UnixDerivationBuilderImpl::startBuild()
 
         /* Additional tasks if we know the final path a priori. */
         if (!status.known || floating) {
-            /* Without a chroot the fallback path is in the store itself,
-               where a build that failed has left its files. The path is
-               this derivation's alone and the goal holds this
-               derivation's output locks, so nothing else is using it:
-               remove it now, and when the build is done (`cleanupBuild`). */
-            if (needsHashRewrite()) {
+            /* A fallback path that is not under a root of the build's own
+               is in the store itself, where a build that failed has left
+               its files. The path is this derivation's alone and the
+               goal holds this derivation's output locks, so nothing else
+               is using it: remove it now, and when the build is done
+               (`cleanupBuild`). */
+            if (!fallbackOutputsUnderOwnRoot()) {
                 deletePath(store->toRealPath(scratchPath));
                 redirectedOutputs.insert_or_assign(scratchPath, scratchPath);
             }
@@ -1142,7 +1143,16 @@ StorePath UnixDerivationBuilderImpl::makeFallbackPath(OutputNameView outputName)
     // See doc/manual/source/protocols/store-path.md for details
     // TODO: We may want to separate the responsibilities of constructing the path fingerprint and of actually doing the
     // hashing
-    auto pathType = "rewrite:" + std::string(drvPath.to_string()) + ":name:" + std::string(outputName);
+    //
+    // Where the output is written under a root of the build's own, this path names nothing on the host, and the
+    // derivation is left out of it: every derivation of this name is told the same path for this output, so that
+    // what it builds does not change with its inputs through the path alone. Elsewhere the path is in the store
+    // itself and has to be the derivation's alone. The string is a compatibility commitment: an output can keep the
+    // path it was told in a form that registration cannot rewrite, and then changes when the string does.
+    std::string pathType = "rewrite:";
+    if (!fallbackOutputsUnderOwnRoot())
+        pathType += std::string(drvPath.to_string()) + ":";
+    pathType += "name:" + std::string(outputName);
     return store->makeStorePath(
         pathType,
         // pass an all-zeroes hash

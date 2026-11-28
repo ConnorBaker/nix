@@ -141,6 +141,7 @@ suites = [
       'lang.sh',
       'legacy-ssh-store.sh',
       'linux-sandbox.sh',
+      'linux-sandbox-floating.sh',
       'logging.sh',
       'long-socket-path.sh',
       'make-content-addressed.sh',

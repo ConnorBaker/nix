@@ -58,16 +58,14 @@ void ChrootDerivationBuilder::prepareSandbox()
        multiple-outputs derivation, it's possible that we're
        rebuilding a path that is in settings.sandbox-paths
        (typically the dependencies of /bin/sh).  Throw them
-       out. */
-    for (auto & i : outputsAndOptPaths(drv, *store)) {
-        /* If the name isn't known a priori (i.e. floating
-           content-addressing derivation), the temporary location we use
-           should be fresh.  Freshness means it is impossible that the path
-           is already in the sandbox, so we don't need to worry about
-           removing it.  */
-        if (i.second.second)
-            pathsInChroot.erase(store->printStorePath(*i.second.second));
-    }
+       out.
+
+       That goes for every path the builder is told to write, the
+       fallback path of an output whose final path is not known
+       included: it does not depend on the derivation, so nothing makes
+       it a path that no one else has. */
+    for (auto & [_, path] : scratchOutputs)
+        pathsInChroot.erase(store->printStorePath(path));
 }
 
 Strings ChrootDerivationBuilder::getPreBuildHookArgs()
