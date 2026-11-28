@@ -67,6 +67,7 @@ Merged `master` commit: `6fa1defb4d5869a3e8c8a1ad8e25b0cab59f596d`
 | 43 | `nix-fix/disk-cache-store-identity` | `c6cb937f48496dca125fcfe24a9be67fa2ead099` | The on-disk cache of binary cache lookups files a store's answers under the URL that the store's requests are made to. Its key was the store URL without its parameters, and for an S3 store the endpoint, region, scheme, profile and addressing style are parameters: stores of one bucket name that differed in them were handed each other's answers, and a store marked `trusted=1` so accepted an unsigned path that another endpoint had supplied. The database gets another file name, so that nothing filed under the old key is read; on this branch that name is `binary-cache-v9-integration.sqlite`, not the branch's `binary-cache-v9.sqlite` (see the resolutions) |  |  |
 | 44 | `nix-fix/trusted-substituter-realisations` | `ee8399b87d2d74fbc2a56773ad55ee932939114d` | A substituter marked `trusted=true` can supply a build trace entry that no trusted key has signed, as it can a store path: the goal that substitutes the entry records whether it needs a signature by a trusted key, with the test by which it accepts the entry, and the entry is registered accordingly; it was registered with the check always, and so refused after the output had been downloaded. A goal whose substituter failed to answer no longer keeps the entry that an earlier substituter supplied and that was ignored. Merged after row 43 on purpose (see the resolutions) |  |  |
 | 45 | `nix-fix/release-evaluator` | `32f4fcc2e2ffb2d09d1aa6b5283eccad6123bd8c` | The branch's next commit (its parent is 77253d340c, merged as row 28), test only: the data of `build-release-evaluator.nix` are laid out in pieces, the 3 million strings in 100 lists with an array each and the list of the pieces in a `let` of its own, so that no object leads to more than a hundredth of the strings. On aarch64 the test failed now and then although the release had done its work: `nix build` keeps a word on its stack that can pass for a heap address, and with the old layout such a word kept the whole list in more than one case in three. The strings, the two cases, the threshold and the script's commands are unchanged |  |  |
+| 46 | `nix-fix/floating-scratch-path` | `f82b2e182b9b0b979d0e2106cf492bba206ac4c9` | While a floating content-addressed derivation is built, its builder is told a provisional path for each output. That path is now the same for a first build, a rebuild and `--check`: a rebuild was told the path the output had been given before, or one derived from it, so an output that keeps its own path in a form that cannot be rewritten (an ELF build ID, for example) came out different. Where the build writes under a root of its own, as a sandboxed build on Linux or FreeBSD does and as an external builder's build now does (except for a Darwin system), the path depends only on the store directory, the derivation's name and the output's name, so it no longer changes with the inputs; a build started through recursive Nix from inside a build of the same name and output would be told the same path, and fails with "is being built from inside a build with the same name and output". Without a sandbox and on macOS the path still depends on the derivation, and is removed before a build and after a build that succeeded, so the files of a failed attempt no longer end up in the next one's output. An impure derivation is told a random path at every build, as before. An external builder's `build.json` has a new field `hostOutputs`, the place where each output must be left, and is of version 2 when that is not where `outputs` says (see the Known-state entry on merge 46 and Tribuchet). Outputs that keep their provisional path in a form that cannot be rewritten change once. Release note `floating-scratch-path.md`. Twenty-three commits, made on this branch at 78e3105524 (rows 1 to 33) |  |  |
 
 Resolutions, each described in its merge commit's message:
 - merge 5 (replace-valid-path): no conflict that git flags, but h1-build-traces
@@ -419,6 +420,39 @@ Resolutions, each described in its merge commit's message:
   call behind now passes, as a stray word does; and a stray word that
   points into the list of the pieces, or into one of the few objects
   that hold it, still keeps everything and fails the test.
+- merge 46 (floating-scratch-path): no conflict; git merged
+  `derivation-building-goal.cc`, `worker.hh`,
+  `unix-derivation-builder.cc`, `unix-derivation-builder-impl.hh` and
+  `tests/functional/meson.build` by itself, merges 35, 36 and 38
+  having changed other places of them since 78e3105524, the commit of
+  this branch that the series was made on. In each of the five the
+  series' lines are the lines of its own diff. Since merge 36 the goal
+  reads a builder's setup output after `startBuild` has returned; the
+  series' refusal of a build inside a build of its name is thrown at
+  the top of `startBuild`, before anything is started, so the `catch`
+  that the series puts around the call still receives it: with that
+  `catch` made to rethrow, `external-builders-floating.sh` fails on
+  this tree at its line 188, a row about a build that starts builds of
+  its own (measured when the merge was made).
+  The series' last three commits change its tests only. The first is
+  there for this branch. The series was made on 78e3105524, before
+  the merge of `master` 6fa1defb4d, with which every component and
+  the development shell have structured attributes; a test's
+  environment then has `NIX_ATTRS_SH_FILE`, which names a file that
+  declares `outputs` as an array. The external builder program of
+  `external-builders-floating.sh` handed its own environment to the
+  builder, whose script sources that file, and the builder made no
+  output: merged at its earlier tip 7487599ecf, the test failed at
+  its first check from `nix develop` and in the package's check,
+  where on the series' base it passed (measured; that merge,
+  c7c389e39d, is kept with the trial merges named below). The
+  program now gives the builder the document's environment and
+  nothing of its own, and a last check fails if it hands its own on
+  again (measured on this tree with the hand-over put back).
+  `external-builders.sh`, merge 15's test, hands its program's
+  environment on in the same way; its builders do not use `outputs`,
+  and it passes. The other two commits are about a test that fails:
+  see the entry on tests without a time limit of their own.
 
 Rows marked PENDING REVIEW or PENDING RE-REVIEW are merged for the gate;
 their reviews are not yet done, and this candidate is not pushed until
@@ -426,9 +460,11 @@ they are.
 Row 33's head 2e385bdf57 was reviewed with the candidate that merged it
 (78e3105524): those reviews covered its difference from row 9's revision.
 The trial merges that the messages of merges 35 and 36 name by their
-commit ids, and the replayed trial that merge 38's names, are ancestors
-of no branch. In the repository where these merges were made they are
-kept under `refs/archive/2026-11-28/`; they are not in this fork.
+commit ids, the replayed trial that merge 38's names, and the merge of
+row 46's branch at its earlier tip that merge 46's message and entry
+name, are ancestors of no branch. In the repository where these merges
+were made they are kept under `refs/archive/2026-11-28/`; they are not
+in this fork.
 
 NixOS/nix#16459 is not merged: its check,
 made on the resolved output rather than on the derivation about to be read,
@@ -582,6 +618,27 @@ this file and `maintainers/integration-status.sh`.
   `run-without-pidfd` check and in the NixOS VM tests `meson test` ends
   it after 300 s. A tree with one of the first three must not be given
   to a package gate.
+  Merge 46's `external-builders-floating.sh` and
+  `linux-sandbox-floating.sh` have no sleep and no limit either: each
+  holds one builder and waits for a line from a second build that is
+  told the same path. With a Nix in which the second build waits for
+  the first (a wait or a lock keyed by the path that builders are
+  told), the first script does not end (measured by the series'
+  author with stand-ins, outside any gate; for a lock file it fails
+  at an earlier check instead), and the second has the same shape
+  (derived by the author, never run). A tree with such a wait must
+  not be given to a package gate.
+  What a check that fails leaves behind is the subject of the
+  series' last two commits: a builder that a script holds has opened
+  the FIFO it will wait on before it reports, and the scripts read
+  the line of every builder they hold before they check one, so a
+  failing check leaves no builder waiting for a writer; and after a
+  build that the script itself has waited for, a missing line fails
+  the test at once, where it was read and waited for (measured by
+  the series' author and its reviews with a planted delay and with
+  plants; here one plant was run once, and the test ended with and
+  without the change, so that run shows nothing). Not run by anyone:
+  a failing row with a builder held under a real chroot.
 - Rows 2 and 37 merge `nix-fix/fork-safety` at ca173f4d61 and at
   48c26b6fbf, two commits later; `integration-status.sh` compares only
   row 37 with the branch's tips, as for the pairs below. Both tips, the
@@ -729,10 +786,12 @@ this file and `maintainers/integration-status.sh`.
   `nix-fix/u98-storepath` only if that branch moved.
 - Every merged branch exists in this fork, and this branch merges its tip:
   the branches are what integration is made of, and each is the source of
-  its upstream PR. When this was written the branches of rows 43 and
-  44 were not in this fork yet, and the branches of rows 42 and 45
-  were there without those rows' commits (at the commits of rows 39
-  and 28); they are pushed with this branch.
+  its upstream PR. When this was written the branches of rows 43, 44
+  and 46 were not in this fork yet, and the branches of rows 42 and
+  45 were there without those rows' commits (at the commits of rows
+  39 and 28); they are pushed with this branch. Row 46's branch was
+  made on this branch, not on upstream `master`: as it is, it holds
+  rows 1 to 33 too.
 - The database of the lookup cache has a name of this branch's own
   since merge 43, `binary-cache-v9-integration.sqlite`. Nothing but
   the name separates the files of builds that differ in the cache's
@@ -771,6 +830,62 @@ this file and `maintainers/integration-status.sh`.
   where whoever answers at the URL changed in between. Wiping the
   cache when a URL is first marked trusted closes it (the manual's
   command under `narinfo-cache-negative-ttl`).
+- Merge 46 and Tribuchet, before a build of this branch becomes the
+  Nix of a hub whose external builder is Tribuchet (the farm's). For
+  a floating content-addressed derivation that is not impure and not
+  for a Darwin system, the `build.json` that an external builder is
+  handed is now of version 2: `hostOutputs` names, under a root that
+  Nix makes for this build alone, the place where the program must
+  leave each output, which is not where `outputs`, the path the
+  builder is told, lies in the store; and the program must run the
+  builder so that no other build can see or write the path it is
+  told. For every other derivation the document is of version 1 and
+  the two places are the same. A program that knows only version 1
+  must refuse a version 2 document, and Tribuchet's attach refuses
+  every version but 1 (read in Tribuchet's `build_json.rs` when this
+  was written; no such build was run through it). Tribuchet's side of
+  version 2 is designed and not deployed. So the order is:
+  Tribuchet's side on the farm first, then a Nix with this merge on
+  the hub; in the other order every such build is refused there.
+  Pushing this branch deploys nothing.
+- Merge 46, not run by anyone: the series with build users, and
+  through a daemon. Its three test scripts skip behind a daemon and
+  on NixOS, so `daemonCompat` and the VM functional tests do not run
+  them, and the package's check has no build users. One line of the
+  series is for build users only: an external build's directory for
+  its outputs is given to the build user.
+- Merge 46, lines that no test pins (by the series' record: each
+  was changed and every test that runs without a sandbox passed).
+  The line for build users just named. The status of the refusal,
+  `InputRejected`: a client inside the build ends with status 1
+  whatever it is. That the removal of a fallback path, and the root
+  of an external build, use the store's real directory and not its
+  logical one: the tests' stores have one directory for both. That
+  the refusal also asks about an output without a known path, which
+  `isFloating()` implies today. What `linux-sandbox-floating.sh`
+  asserts is pinned only where that test runs: it needs the sandbox
+  and a Nix from the store, so it runs in the package's check and
+  skips in a development build.
+- Merge 46, two findings of a review of the series' last commits
+  that are left, by decision, for one more commit on the branch
+  after this candidate's gate. Since the program of
+  `external-builders-floating.sh` gives a builder the document's
+  environment only, a `nix` that such a builder starts (the rows
+  about builds from inside a build) has no `NIX_CONF_DIR` and reads
+  the host's Nix configuration: a host file that sets `store`,
+  `plugin-files` or `restrict-eval` could break those rows (derived
+  by the review, not run; a package build has no host
+  configuration). And when the check for a builder's missing line
+  fails, the test ends with status 1 without the harness's "test
+  failed at" line; only the trace shows where.
+- Older than merge 46 and not changed by it (found by a review of
+  the series, measured on its tip and on its base, not rerun on this
+  tree): a build that asks through recursive Nix for its own
+  derivation never ends, the inner goal waiting for the lock on the
+  output that the outer build holds; and `nix-build --repair` of a
+  floating output whose content is corrupted does nothing and ends
+  with status 0. Fixes for the two are designed apart from the
+  series; neither is in this branch.
 
 ## How to check staleness
 
