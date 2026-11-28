@@ -64,6 +64,9 @@ inBackground --arg hold true
 fromBuilder
 [[ $variant == a && $state == absent ]]
 path=$told
+# For this store directory, name and output the path is this one. An output
+# can keep it in a form that cannot be rewritten, so it must not change.
+[[ $path == /my/store/xya0j4ry313fm3c0qm7xl1l5ayavlwpl-floating ]]
 [[ -d $(echo "$realStore"/*-floating.drv.chroot) ]]
 [[ ! -e $realStore/$(basename "$path") ]]
 for lock in "$realStore"/*.lock; do
