@@ -157,13 +157,15 @@ A *deterministic* content-addressing derivation should produce outputs with the 
   If provisional outputs paths are randomly chosen, we are in the second branch of part (1).
   The builder *must* not let the random input affect the final outputs it produces, and multiple builds may be performed and the compared in order to ensure that this is in fact the case.
 
-  Nix chooses provisional output paths deterministically: a derivation is given the same ones every time it is built on a machine.
+  Nix chooses provisional output paths deterministically.
   Where the builder writes its outputs under a root of its own, as in a sandboxed build on Linux, the provisional path of an output depends only on the store directory and on the names of the derivation and of the output, so derivations with the same name are given the same provisional paths.
   Elsewhere it also depends on the derivation.
+  A derivation is thus given the same provisional paths at every build that is done in the same of these two ways.
 
   When an output is registered, each occurrence of a provisional path in it is replaced by the final path of the output it stands for, whichever build wrote those bytes.
   A provisional path thus means "this output of the build that registers these bytes".
-  Bytes that hold the provisional path of another build of the same name (text passed on through recursive Nix, or compressed data in which the path was hidden when that other output was registered) come to refer to the output that now contains them.
+  Text that holds the provisional path of another build of the same name, passed on through recursive Nix for example, comes to refer to the output that now contains it.
+  So does a path that was hidden when that other output was registered, in compressed data for example, once a later build of that name unpacks it into its own output.
   A build that is started from inside another build through [recursive Nix](@docroot@/development/experimental-features.md#xp-feature-recursive-nix) and would be given one of that build's provisional paths, because the two have the same name and output name, is refused.
 
 ### Floating versus Fixed
