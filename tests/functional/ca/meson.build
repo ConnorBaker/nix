@@ -24,6 +24,7 @@ suites += {
     'recursive.sh',
     'repair.sh',
     'repl.sh',
+    'scratch-path.sh',
     'selfref-gc.sh',
     'signatures.sh',
     'substitute.sh',

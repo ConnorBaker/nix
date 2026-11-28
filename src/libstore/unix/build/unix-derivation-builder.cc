@@ -337,8 +337,18 @@ std::optional<Descriptor> UnixDerivationBuilderImpl::startBuild()
         inputRewrites[hashPlaceholder(outputName)] = store->printStorePath(scratchPath);
 
         /* Additional tasks if we know the final path a priori. */
-        if (!status.known)
+        if (!status.known) {
+            /* Without a chroot the fallback path is in the store itself,
+               where a build that failed has left its files. The path is
+               this derivation's alone and the goal holds this
+               derivation's output locks, so nothing else is using it:
+               remove it now, and when the build is done (`cleanupBuild`). */
+            if (needsHashRewrite()) {
+                deletePath(store->toRealPath(scratchPath));
+                redirectedOutputs.insert_or_assign(scratchPath, scratchPath);
+            }
             continue;
+        }
         auto fixedFinalPath = status.known->path;
 
         /* Additional tasks if the final and scratch are both known and
