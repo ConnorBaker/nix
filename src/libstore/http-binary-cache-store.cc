@@ -66,16 +66,16 @@ HttpBinaryCacheStore::HttpBinaryCacheStore(ref<Config> config, ref<FileTransfer>
     , config{config}
 {
     diskCache = NarInfoDiskCache::get(settings.getNarInfoDiskCacheSettings(), {.useWAL = settings.useSQLiteWAL});
+    /* Every request is resolved against `cacheUri` (see `makeRequest`), so it
+       names the server that answers and where on it. For S3 that includes
+       the endpoint, region and so on, which are store parameters. */
+    diskCacheKey = config->cacheUri.to_string();
 }
 
 void HttpBinaryCacheStore::init()
 {
     // FIXME: do this lazily?
-    // For consistent cache key handling, use the reference without parameters
-    // This matches what's used in Store::queryPathInfo() lookups
-    auto cacheKey = config->getReference().render(/*withParams=*/false);
-
-    if (auto cacheInfo = diskCache->upToDateCacheExists(cacheKey)) {
+    if (auto cacheInfo = diskCache->upToDateCacheExists(diskCacheKey)) {
         config->wantMassQuery.setDefault(cacheInfo->wantMassQuery);
         config->priority.setDefault(cacheInfo->priority);
     } else {
@@ -85,7 +85,7 @@ void HttpBinaryCacheStore::init()
             throw Error("'%s' does not appear to be a binary cache", config->cacheUri.to_string());
         }
         diskCache->createCache(
-            cacheKey, config->storeDir, {.wantMassQuery = config->wantMassQuery, .priority = config->priority});
+            diskCacheKey, config->storeDir, {.wantMassQuery = config->wantMassQuery, .priority = config->priority});
     }
 }
 

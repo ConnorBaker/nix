@@ -1,6 +1,11 @@
 #include "nix/store/s3-binary-cache-store.hh"
 #include "nix/store/http-binary-cache-store.hh"
 #include "nix/store/filetransfer.hh"
+#include "nix/store/globals.hh"
+#include "nix/store/nar-info-disk-cache.hh"
+#include "nix/store/sqlite.hh"
+#include "nix/util/callback.hh"
+#include "nix/util/file-system.hh"
 
 #include <gtest/gtest.h>
 
@@ -137,6 +142,83 @@ TEST(S3BinaryCacheStore, storageClassConfiguration)
 
     S3BinaryCacheStoreConfig config("test-bucket", params);
     EXPECT_EQ(config.storageClass.get(), std::optional<std::string>("GLACIER"));
+}
+
+/**
+ * Stops the test if anything is asked of the network.
+ */
+struct NoFileTransfer : FileTransfer
+{
+    ItemHandle enqueueFileTransfer(const FileTransferRequest &, Callback<FileTransferResult>) override
+    {
+        unreachable();
+    }
+
+    void unpauseTransfer(ItemHandle) override {}
+};
+
+/**
+ * An S3 store that answers every narinfo lookup with `narInfo` and not
+ * from the network, and files what it learns in a cache of the test's own.
+ */
+struct OfflineS3Store : HttpBinaryCacheStore
+{
+    std::optional<std::string> narInfo;
+
+    OfflineS3Store(ref<S3BinaryCacheStoreConfig> config, ref<NarInfoDiskCache> cache)
+        : Store{*config}
+        , BinaryCacheStore{*config}
+        , HttpBinaryCacheStore{config, make_ref<NoFileTransfer>()}
+    {
+        diskCache = cache;
+    }
+
+    std::optional<std::string> getNixCacheInfo() override
+    {
+        return "StoreDir: " + storeDir + "\n";
+    }
+
+    void getFile(const std::string &, Callback<std::optional<std::string>> callback) noexcept override
+    {
+        callback(std::optional{narInfo});
+    }
+};
+
+/**
+ * The on-disk cache must not hand what one server answered to a store
+ * that would have asked another server, even one with the same bucket.
+ */
+TEST(S3BinaryCacheStore, diskCacheNotSharedAcrossUrlSettings)
+{
+    initLibStore(/*loadConfig=*/false);
+
+    auto tmpDir = createTempDir();
+    AutoDelete delTmpDir(tmpDir);
+    auto cache = NarInfoDiskCache::getTest(
+        settings.getNarInfoDiskCacheSettings(), {.useWAL = settings.useSQLiteWAL}, tmpDir / "cache.sqlite");
+
+    StorePath path{"g1w7hy3qg1w7hy3qg1w7hy3qg1w7hy3q-x"};
+
+    /* A newly opened store, whose bucket has `path` or does not. */
+    auto open = [&](const StringMap & params, bool inBucket) {
+        auto store = make_ref<OfflineS3Store>(make_ref<S3BinaryCacheStoreConfig>("bucket", params), cache);
+        if (inBucket)
+            store->narInfo = "StorePath: " + store->printStorePath(path)
+                             + "\nURL: x\nNarHash: sha256:" + std::string(52, '0') + "\nNarSize: 1\n";
+        store->init();
+        return store;
+    };
+
+    /* Every setting that is part of the S3 URL accepts the values `path` and `virtual`. */
+    S3BinaryCacheStoreConfig config{"bucket", {}};
+    for (const auto * setting : config.s3UriSettings) {
+        EXPECT_NO_THROW(open({{setting->name, "path"}}, true)->queryPathInfo(path)) << setting->name;
+        EXPECT_THROW(open({{setting->name, "virtual"}, {"trusted", "1"}}, false)->queryPathInfo(path), InvalidPath)
+            << setting->name;
+    }
+
+    /* Settings that only change what the client does with an answer share it. */
+    EXPECT_NO_THROW(open({{"endpoint", "path"}, {"trusted", "1"}, {"priority", "7"}}, false)->queryPathInfo(path));
 }
 
 } // namespace nix

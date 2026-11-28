@@ -236,6 +236,21 @@ clearCacheCache
 nix-store -r "$outPath" --substituters "file://$cacheDir2 file://$cacheDir" --trusted-public-keys "$publicKey"
 
 
+# The versions that call the on-disk cache binary-cache-v8.sqlite file an S3 store in it under
+# the bucket name alone. What a database of that name holds must not be served.
+clearCacheCache
+nix path-info --store "file://$cacheDir" "$outPath"
+narInfo=$cacheDir/$(basename "$outPath" | cut -c1-32).narinfo
+mv "$narInfo" "$narInfo.gone"
+nix path-info --store "file://$cacheDir" "$outPath"
+for db in "$TEST_HOME"/.cache/nix/binary-cache-v*.sqlite*; do
+    old=$(dirname "$db")/binary-cache-v8.sqlite${db##*.sqlite}
+    [[ $db -ef $old ]] || mv "$db" "$old"
+done
+(! nix path-info --store "file://$cacheDir" "$outPath")
+mv "$narInfo.gone" "$narInfo"
+
+
 unset _NIX_FORCE_HTTP
 
 

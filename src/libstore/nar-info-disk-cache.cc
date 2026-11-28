@@ -91,7 +91,7 @@ public:
     NarInfoDiskCacheImpl(
         const Settings & settings,
         SQLiteSettings sqliteSettings,
-        std::filesystem::path dbPath = getCacheDir() / "binary-cache-v8.sqlite")
+        std::filesystem::path dbPath = getCacheDir() / "binary-cache-v9-integration.sqlite")
         : NarInfoDiskCache{settings}
     {
         auto state(_state.lock());

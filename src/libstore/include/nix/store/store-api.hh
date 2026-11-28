@@ -452,6 +452,12 @@ protected:
 
     std::shared_ptr<NarInfoDiskCache> diskCache;
 
+    /**
+     * The key of this store's entries in `diskCache`. Stores with equal keys
+     * are served each other's entries, so it must name whatever answers.
+     */
+    std::string diskCacheKey;
+
     Store(const Store::Config & config);
 
 public:

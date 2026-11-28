@@ -139,9 +139,7 @@ void BinaryCacheStore::writeNarInfo(ref<NarInfo> narInfo)
 
     if (diskCache)
         diskCache->upsertNarInfo(
-            config.getReference().render(/*FIXME withParams=*/false),
-            std::string(narInfo->path.hashPart()),
-            std::shared_ptr<NarInfo>(narInfo));
+            diskCacheKey, std::string(narInfo->path.hashPart()), std::shared_ptr<NarInfo>(narInfo));
 }
 
 ref<NarInfo> BinaryCacheStore::uploadData(Source & narSource, RepairFlag repair, fun<ValidPathInfo(HashResult)> mkInfo)
@@ -683,7 +681,7 @@ void BinaryCacheStore::queryRealisationUncached(
 void BinaryCacheStore::registerDrvOutputUnchecked(const Realisation & info)
 {
     if (diskCache)
-        diskCache->upsertRealisation(config.getReference().render(/*FIXME withParams=*/false), info);
+        diskCache->upsertRealisation(diskCacheKey, info);
     upsertFile(
         makeRealisationPath(info.id),
         static_cast<nlohmann::json>(static_cast<const UnkeyedRealisation &>(info)).dump(),
