@@ -107,7 +107,7 @@ Goal::Co<BuildResult> DerivationGoal::haveDerivation(bool storeDerivation)
                     trace("output path substituted");
 
                     if (nrFailed == 0)
-                        worker.store.registerDrvOutput({*g->outputInfo, id}, CheckSigs);
+                        worker.store.registerDrvOutput({*g->outputInfo, id}, g->checkSigs);
                     else
                         debug("The output path of the derivation output '%s' could not be substituted", id.to_string());
                 }
