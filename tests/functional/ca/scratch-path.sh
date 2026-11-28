@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-# What the builder of a floating content-addressed output finds at the
-# path it is told to write.
+# Which path the builder of a floating content-addressed output is told
+# to write, and what it finds there.
 
 source common.sh
 
@@ -10,11 +10,13 @@ needLocalStore "the path a builder is told to write is chosen by the Nix that bu
 # A build that fails leaves its files at that path. The next attempt must
 # start without them, and so must not register them.
 failNext=$TEST_ROOT/fail-next
+told=$TEST_ROOT/told
 cat > "$TEST_ROOT/leftover.nix" <<EOF
 with import ${config_nix};
 mkDerivation {
   name = "leftover";
   buildCommand = ''
+    echo \$out >> $told
     mkdir -p \$out
     if [ -e $failNext ]; then rm $failNext; touch \$out/junk; exit 1; fi
     touch \$out/built
@@ -27,8 +29,29 @@ EOF
 
 touch "$failNext"
 expect 100 nix-build "$TEST_ROOT/leftover.nix" --no-out-link
-out=$(nix-build "$TEST_ROOT/leftover.nix" --no-out-link)
-[[ $(ls "$out") == built ]]
+outPath=$(nix-build "$TEST_ROOT/leftover.nix" --no-out-link)
+[[ $(ls "$outPath") == built ]]
+
+# The same for a rebuild after the output was deleted. (The variable is
+# not called `out`: where that is exported, as in a package build, the
+# path would be in this shell's environment and so not deletable.)
+nix-store --delete "$outPath"
+touch "$failNext"
+expect 100 nix-build "$TEST_ROOT/leftover.nix" --no-out-link
+[[ $(nix-build "$TEST_ROOT/leftover.nix" --no-out-link) == "$outPath" ]]
+[[ $(ls "$outPath") == built ]]
+
+# `--check` builds once more. What it built is not kept, so afterwards the
+# store holds nothing of that name that is not registered.
+nix-build "$TEST_ROOT/leftover.nix" --no-out-link --check
+for p in "$NIX_STORE_DIR"/*-leftover; do
+    nix-store --check-validity "$p"
+done
+
+# The builder ran five times, and was told the same path each time. (For a
+# floating output `--check` cannot notice another path by itself: other
+# content has another store path, which it has nothing to compare with.)
+[[ $(wc -l < "$told") == 5 && $(sort -u "$told" | wc -l) == 1 ]]
 
 # Rebuilding a floating CA output must see the same $out as the first build:
 # content may depend on it beyond rewritable self references (build ids).
