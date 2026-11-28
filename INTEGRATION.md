@@ -66,6 +66,7 @@ Merged `master` commit: `6fa1defb4d5869a3e8c8a1ad8e25b0cab59f596d`
 | 42 | `nix-fix/filename-literal-ubsan` | `448fcd00a0020f631b180c3e61061a484fc60216` | The branch's next commit (its parent is f3882b79f6, merged as row 39), test only: `src/libutil-tests/filename.cc` asserts at compile time that the literal with `/` alone is refused. In a name of one character that character is the first and the last at once, so a compile-time loop that left out either end of the name no longer passes; it passed upstream's two assertions on such literals, which have the character in the middle |  |  |
 | 43 | `nix-fix/disk-cache-store-identity` | `c6cb937f48496dca125fcfe24a9be67fa2ead099` | The on-disk cache of binary cache lookups files a store's answers under the URL that the store's requests are made to. Its key was the store URL without its parameters, and for an S3 store the endpoint, region, scheme, profile and addressing style are parameters: stores of one bucket name that differed in them were handed each other's answers, and a store marked `trusted=1` so accepted an unsigned path that another endpoint had supplied. The database gets another file name, so that nothing filed under the old key is read; on this branch that name is `binary-cache-v9-integration.sqlite`, not the branch's `binary-cache-v9.sqlite` (see the resolutions) |  |  |
 | 44 | `nix-fix/trusted-substituter-realisations` | `ee8399b87d2d74fbc2a56773ad55ee932939114d` | A substituter marked `trusted=true` can supply a build trace entry that no trusted key has signed, as it can a store path: the goal that substitutes the entry records whether it needs a signature by a trusted key, with the test by which it accepts the entry, and the entry is registered accordingly; it was registered with the check always, and so refused after the output had been downloaded. A goal whose substituter failed to answer no longer keeps the entry that an earlier substituter supplied and that was ignored. Merged after row 43 on purpose (see the resolutions) |  |  |
+| 45 | `nix-fix/release-evaluator` | `32f4fcc2e2ffb2d09d1aa6b5283eccad6123bd8c` | The branch's next commit (its parent is 77253d340c, merged as row 28), test only: the data of `build-release-evaluator.nix` are laid out in pieces, the 3 million strings in 100 lists with an array each and the list of the pieces in a `let` of its own, so that no object leads to more than a hundredth of the strings. On aarch64 the test failed now and then although the release had done its work: `nix build` keeps a word on its stack that can pass for a heap address, and with the old layout such a word kept the whole list in more than one case in three. The strings, the two cases, the threshold and the script's commands are unchanged |  |  |
 
 Resolutions, each described in its merge commit's message:
 - merge 5 (replace-valid-path): no conflict that git flags, but h1-build-traces
@@ -403,6 +404,21 @@ Resolutions, each described in its merge commit's message:
   that another server had supplied, and the check at registration,
   which this merge takes away for a trusted substituter, was what
   stopped such an entry.
+- merge 45 (release-evaluator, the branch's next commit): no conflict.
+  No other merge has touched
+  `tests/functional/build-release-evaluator.nix` and `.sh` since merge
+  28, so after this merge both are the branch's, byte for byte. On
+  this tree, on aarch64, with the two expressions taken alternately
+  on one build, the old one failed 2 of 52 runs and the new one none
+  of 53 (measured when the merge was made). The figures in the
+  commit's message were measured on builds of this branch at
+  16546f9d68, which has the two test files of the commit's parent;
+  nobody has run the test on a build of the branch's own tree.
+  What the new layout gives up, by the commit's message: a release
+  that leaves a single reference to a piece, a string or a scope of a
+  call behind now passes, as a stray word does; and a stray word that
+  points into the list of the pieces, or into one of the few objects
+  that hold it, still keeps everything and fails the test.
 
 Rows marked PENDING REVIEW or PENDING RE-REVIEW are merged for the gate;
 their reviews are not yet done, and this candidate is not pushed until
@@ -698,9 +714,9 @@ this file and `maintainers/integration-status.sh`.
 - Rows 26 and 27 merge the same branch, `nix-fix/client-store-setting`, at
   4cf9353cae and at its next commit 121bf01f5c, the branch's tip;
   `integration-status.sh` compares only the newer merge with the branch's
-  tips and reports a tip still at 4cf9353cae as OLDER. Rows 24 and 28
-  (`nix-fix/release-evaluator`) and rows 3 and 29
-  (`nix-fix/builddrv-repair`) are the same kind of pair.
+  tips and reports a tip still at 4cf9353cae as OLDER. Rows 24, 28 and
+  45 (`nix-fix/release-evaluator`, three commits one after the other)
+  and rows 3 and 29 (`nix-fix/builddrv-repair`) are of the same kind.
 - Rows 9 and 33 are two revisions of one change under two branch names:
   `nix-fix/u98-storepath` stays at 20102598eb, and
   `eval-store-copy-from-build-store` (2e385bdf57), a rewrite of that
@@ -709,13 +725,14 @@ this file and `maintainers/integration-status.sh`.
   own lines are that head's. `integration-status.sh` knows a branch by
   its name, so it checks the two rows separately, each against its own
   branch's tips, and does not report row 9 as superseded as it does rows
-  2, 3, 24, 26, 36, 38 and 39; it would report `nix-fix/u98-storepath`
-  only if that branch moved.
+  2, 3, 24, 26, 28, 36, 38 and 39; it would report
+  `nix-fix/u98-storepath` only if that branch moved.
 - Every merged branch exists in this fork, and this branch merges its tip:
   the branches are what integration is made of, and each is the source of
   its upstream PR. When this was written the branches of rows 43 and
-  44 were not in this fork yet, and the branch of rows 39 and 42 was
-  there without row 42's commit; they are pushed with this branch.
+  44 were not in this fork yet, and the branches of rows 42 and 45
+  were there without those rows' commits (at the commits of rows 39
+  and 28); they are pushed with this branch.
 - The database of the lookup cache has a name of this branch's own
   since merge 43, `binary-cache-v9-integration.sqlite`. Nothing but
   the name separates the files of builds that differ in the cache's
