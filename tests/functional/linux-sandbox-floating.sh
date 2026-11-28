@@ -51,9 +51,9 @@ inBackground() {
         if "${nixBuild[@]}" "$@" > /dev/null 3>&-; then echo "ended ok -"; else echo "ended failed -"; fi >&3
     ) &
 }
-# One line from `up`: a builder's variant, the path it was told to write,
-# and whether something was there when it started.
-fromBuilder() { read -r variant told state <&3; }
+# One line from `up`: a builder's variant, the path it was told, and whether
+# one was there. With no build in the background the line must be there now.
+fromBuilder() { [[ -n $(jobs -r) ]] || read -t 0 <&3; read -r variant told state <&3; }
 
 # One build, held. The store directory has its root, nothing named after
 # the path the builder was told, and no lock file but the derivation's.
