@@ -61,8 +61,11 @@ Merged `master` commit: `6fa1defb4d5869a3e8c8a1ad8e25b0cab59f596d`
 | 37 | `nix-fix/fork-safety` | `48c26b6fbf2431d40cb9f30673ff3c57938cd818` | The branch's next two commits (their parent is ca173f4d61, merged as row 2): `spawnBuildChild` checks for an interrupt once the callback that ends its wait for the build child server's reply is registered, where an interrupt taken between the request and the registration was lost (a fault in the test's shim puts one there); and `build-child-faults.sh` loses its `timeout`s and poll counts, starts nix-build through `setpriv --pdeathsig KILL`, so that a Nix that hangs dies with the test's shell, and requires an interrupted Nix to exit with status 1 |  |  |
 | 38 | `nix-fix/build-hook-handshake` | `70390d8cbe857f8c76e00ca047d72fcf2c95239f` | Nix no longer waits, on the one thread that runs every goal, while a build hook connects to its machine: `nix __build-remote` writes the log message `@nix {"action":"connecting"}` once it holds a build slot and before it connects; on that message the goal takes the hook from the worker, which starts the next goal's hook, and waits for the rest of the answer as child events (`tryBuildHook` is a coroutine and hands the hook, the machine's name and what it read past the name to `buildWithHook` in an `AcceptedHook`). A hook that then cannot connect goes back to the worker, so the next goal asks a hook that knows the machine. The hook does not say it when a machine it may connect to for the derivation is an ssh one (`ssh://`, `ssh-ng://`, `mounted-ssh-ng://`, a bare host name), because sshd refuses connections while too many are unauthenticated (`MaxStartups`): for such machines, and for a hook that never says it (an older or a custom one), the goal blocks up to the answer and the machine's name as before. A goal of an older Nix ignores the message. And: a goal whose hook has finished a build on another machine, or whose accepted hook is destroyed, wakes one of the goals that wait for a while (the first in the set's order), so a goal the hook postponed asks again when a slot frees up and not only after `build-poll-interval`. Test `build-hook-waiting.sh`. On upstream `master` 6fa1defb4d | Upstream issue 3651 of NixOS/nix (closed as stale; its reporter's machine is an ssh one, a kind this change leaves as it was); no pull request |  |
 | 39 | `nix-fix/filename-literal-ubsan` | `f3882b79f68ef76d399db95517d0a9f37cd67dcb` | With GCC and `-fsanitize=undefined`, `nix-util-tests` did not compile: the check of a `"..."_filename` literal looked for `/` and NUL with `std::string_view::contains`, which tests a pointer against null, and for a literal that has one of them GCC does not take that test as a constant expression there, so the two `static_assert`s of `src/libutil-tests/filename.cc` on such literals were errors. At compile time the check now looks for the character with a loop; at run time nothing changes. The VM test of row 2, `tests/nixos/spawn-program-root.nix`, builds those unit tests with ASan and UBSan and needs this |  |  |
-| 40 | `nix-fix/build-hook-handshake` | `6142a7ee6fe2112ffcb9f49166fb4358189b36dc` | The branch's next commit (its parent is 70390d8cbe, merged as row 38), test only: `build-hook-waiting.sh` gives its case of a machine that cannot be connected to a second such machine, so that a hook says twice that it is connecting and the goal that holds it has to ignore the second time; and it checks that a goal waiting for its hook holds no build slot by counting the goals that wait for one, as merge 38 already made it do here |  |  |
+| 40 | `nix-fix/build-hook-handshake` | `6142a7ee6fe2112ffcb9f49166fb4358189b36dc` | The branch's next commit (its parent is 70390d8cbe, merged as row 38), test only: `build-hook-waiting.sh` gives its case of a machine that cannot be connected to a second such machine, so that a hook says twice that it is connecting and the goal that holds it has to ignore the second time (without that Nix crashes at the second time, which is how the test fails); and it checks that a goal waiting for its hook holds no build slot by counting the goals that wait for one, as merge 38 already made it do here |  |  |
 | 41 | `nix-fix/builder-setup-in-worker-loop` | `ec4ef44fe6054bf0fd8c70f76dd7a2611f75d493` | The branch's next commit (its parent is f015f7b15f, merged as row 36), test only: `timeout.sh` holds a stock builder in its setup (a `builtin:fetchurl` whose build child reads a FIFO as `netrc-file`) until Nix has reported that another build was timed out by `max-silent-time`, and requires that it then still gets through its setup: the timeouts do not apply to a stock builder that is still setting up. On this branch an external builder gets no worker timeouts at any time (merge 15), so the first sentence of the commit's message is true here of a stock builder only |  |  |
+| 42 | `nix-fix/filename-literal-ubsan` | `448fcd00a0020f631b180c3e61061a484fc60216` | The branch's next commit (its parent is f3882b79f6, merged as row 39), test only: `src/libutil-tests/filename.cc` asserts at compile time that the literal with `/` alone is refused. In a name of one character that character is the first and the last at once, so a compile-time loop that left out either end of the name no longer passes; it passed upstream's two assertions on such literals, which have the character in the middle |  |  |
+| 43 | `nix-fix/disk-cache-store-identity` | `c6cb937f48496dca125fcfe24a9be67fa2ead099` | The on-disk cache of binary cache lookups files a store's answers under the URL that the store's requests are made to. Its key was the store URL without its parameters, and for an S3 store the endpoint, region, scheme, profile and addressing style are parameters: stores of one bucket name that differed in them were handed each other's answers, and a store marked `trusted=1` so accepted an unsigned path that another endpoint had supplied. The database gets another file name, so that nothing filed under the old key is read; on this branch that name is `binary-cache-v9-integration.sqlite`, not the branch's `binary-cache-v9.sqlite` (see the resolutions) |  |  |
+| 44 | `nix-fix/trusted-substituter-realisations` | `ee8399b87d2d74fbc2a56773ad55ee932939114d` | A substituter marked `trusted=true` can supply a build trace entry that no trusted key has signed, as it can a store path: the goal that substitutes the entry records whether it needs a signature by a trusted key, with the test by which it accepts the entry, and the entry is registered accordingly; it was registered with the check always, and so refused after the output had been downloaded. A goal whose substituter failed to answer no longer keeps the entry that an earlier substituter supplied and that was ignored. Merged after row 43 on purpose (see the resolutions) |  |  |
 
 Resolutions, each described in its merge commit's message:
 - merge 5 (replace-valid-path): no conflict that git flags, but h1-build-traces
@@ -330,12 +333,17 @@ Resolutions, each described in its merge commit's message:
   that came with the merge of `master` 6fa1defb4d and that no other
   merge touches. Why it is merged: see the Known-state entry on the
   gate of da34491316.
+  Its two reviews (blind and pointed) were still running when the
+  merge was made and described; both ended with the verdict to land
+  it before the branch was pushed.
 - merge 40 (build-hook-handshake, the branch's next commit): no
   conflict. Its change to the case of the build slot is the one that
   merge 38 made itself, and the case of two machines that cannot be
   connected to is new. After it both of the test's files are the
   branch's, byte for byte: the difference that the last paragraph of
-  merge 38's entry describes is gone.
+  merge 38's entry describes is gone. The commit after it, the second
+  integration-only one, adds a case of 8 lines to the script, so from
+  there on the script is the branch's plus that case.
 - merge 41 (builder-setup-in-worker-loop, the branch's next commit): no
   conflict; git merged `tests/functional/timeout.sh` by itself, merge 30
   having changed earlier lines of it. What the test is for here: the
@@ -361,8 +369,40 @@ Resolutions, each described in its merge commit's message:
   Of the gate's jobs only the VM test `functional_root` runs the new
   lines under a sandbox with build users: the package checks build
   with `sandbox = false`, the other VM tests and the daemon
-  compatibility suite skip the script. When this was written that job
-  had not been run with these lines.
+  compatibility suite skip the script. In the gate of 16546f9d68 that
+  job ran them and passed (`timeout` in 10.57 s).
+- merge 42 (filename-literal-ubsan, the branch's next commit): no
+  conflict. One `static_assert` more in
+  `src/libutil-tests/filename.cc`, upstream's file, which no other
+  merge touches.
+- merge 43 (disk-cache-store-identity): no conflict; git merged
+  `store-api.hh` and `store-api.cc` by itself, other merges having
+  changed other places of them. Every call of the cache in the merged
+  tree passes the new key.
+  One line is the merge's own: the database is
+  `binary-cache-v9-integration.sqlite` here, where the branch has
+  `binary-cache-v9.sqlite`. Other trees of the repository in which
+  these merges are made, none of them merged here, write a
+  `binary-cache-v9.sqlite` with the old key and with schemas of their
+  own. A build with the new key that found such a file under its own
+  name would be handed what the old key filed there, or could not
+  open any HTTP or S3 cache (measured for the branch's commit by its
+  author and its reviews, with files made from those schemas; not
+  rerun on this tree). The name used here is written by no other
+  tree, is not of upstream's form `binary-cache-v<number>.sqlite`,
+  and still matches `binary-cache-v*.sqlite*`, the pattern of the
+  manual's command for wiping the cache and of the branch's
+  functional test, so neither is changed. What keeps the name is not
+  a test: see the Known-state entry on the database's name.
+- merge 44 (trusted-substituter-realisations): no conflict; git merged
+  `derivation-goal.cc` and `store-api.hh` by itself. The line of
+  `derivation-goal.cc` that the commit changes is still the only
+  place in the merged tree where an entry that a substituter supplied
+  is registered. It comes after merge 43 on purpose: before that
+  merge the lookup cache could hand a store marked `trusted` an entry
+  that another server had supplied, and the check at registration,
+  which this merge takes away for a trusted substituter, was what
+  stopped such an entry.
 
 Rows marked PENDING REVIEW or PENDING RE-REVIEW are merged for the gate;
 their reviews are not yet done, and this candidate is not pushed until
@@ -399,7 +439,8 @@ upstream in d21034932d; dropped by decision), `nix-fix/empty-flat-fork`
 The `integ/*` branches hold this fork's own commits that are not (yet) a
 `nix-fix/*` branch of their own.
 
-Integration-only commits (adaptations that belong to no source branch): two.
+Integration-only commits (adaptations that belong to no source branch): two. One line of merge 43, the name of
+the lookup cache's database, is this branch's own as well: see that merge's resolution entry.
 The second, after merge 40, is "tests/functional/build-hook-waiting: a connecting hook with an eval store": a case
 of `build-hook-waiting.sh` in which two derivations that are in the evaluation store only are built through a
 `unix://` machine. It needs merge 13 (a hook is given a derivation that is not in the build store, and Nix copies it
@@ -431,6 +472,12 @@ count of lock rounds in `tests/functional/build.sh`, guarded by
 (`packaging/hydra.nix`). Both are older than 2.37 today, so the two checks are
 skipped there; once one of them is a 2.37 release, it passes both guards
 without the fixes, and the checks fail against it.
+The same holds for merge 44's case of a trusted substituter in
+`tests/functional/ca/signatures.sh`, which is guarded by
+`isDaemonNewer "2.37.0pre20261128"`: a daemon of at least that version
+without the fix fails it. A build of this branch has that date or a later
+one in its version, so `daemonCompat`'s run against this build's own daemon
+runs the case.
 The `integration: describe the merged branches` commits only add or update
 this file and `maintainers/integration-status.sh`.
 
@@ -448,8 +495,9 @@ this file and `maintainers/integration-status.sh`.
   upstream's C API functions now are.
 - The gate of da34491316, this branch before merge 39 (142 targets on
   x86_64-linux: this flake's checks, its default package, the static
-  functional suite, 15 NixOS VM tests, and the checks of three other
-  projects built with this Nix): 140 succeeded, and da34491316 was not
+  functional suite, 15 NixOS VM tests, and the checks, packages and
+  system closures of three other projects built with this Nix): 140
+  succeeded, and da34491316 was not
   pushed by itself because of one of the other two.
   `hydraJobs.tests.spawn-program-root`, the VM test of row 2
   (`tests/nixos/spawn-program-root.nix`), was not built. It builds
@@ -460,11 +508,19 @@ this file and `maintainers/integration-status.sh`.
   was built and passed. The unit-test derivation in question is one and
   the same at every first-parent commit from that merge of `master` to
   da34491316 and another one at 78e3105524, so no later merge changes
-  it. Merge 39 is the fix; when this was written the test had not been
-  built with it.
+  it. Merge 39 is the fix: see the gate of 16546f9d68.
   The second was the `clang-tidy` check of one of the other projects,
   which rejects a line of that project's own test source as it did at
   78e3105524 and before: not a finding about this branch.
+- The gate of 16546f9d68, this branch with merges 39 to 41 (the same
+  142 targets, one of the other projects at a newer commit of its
+  own): all 142 succeeded. `hydraJobs.tests.spawn-program-root` was
+  built and passed, its unit tests compiled with ASan and UBSan.
+  `functional_root` ran merge 41's lines of `timeout.sh` under a
+  sandbox with build users and passed. The `clang-tidy` check of the
+  other project passed: the line it rejected is gone at that
+  project's newer commit, so the change is that project's, not this
+  branch's.
 
 - Tests without a time limit of their own. Since merge 37
   `build-child-faults.sh` has none: a Nix that hangs in it keeps the test
@@ -483,6 +539,11 @@ this file and `maintainers/integration-status.sh`.
   build's output were no longer relayed, it waits for a line that never
   comes. A tree that lacks that wake-up must not be given to a package
   gate.
+  The same test's case of two machines that cannot be connected to
+  has no limit either: a Nix in which a goal takes the hook it
+  already holds a second time and does not crash on it never ends
+  that case's build, and no check fails (measured with a stand-in by
+  a review of the branch's commit).
   The lines that merge 41 adds to `timeout.sh` have no limit either.
   They read Nix's output up to the report that another build was timed
   out, and only then let the builder that they hold go on. So they wait
@@ -495,8 +556,10 @@ this file and `maintainers/integration-status.sh`.
   opening the FIFO and releasing it, and (not reproduced) if a build
   child that is more than 2 s late has resolved the FIFO's name before
   the test renames it and opens it after the test has closed it. The
-  first four were measured with stand-ins in the reviews of the commit;
-  its message names the first and, of the second, says that the earlier
+  first four were measured with stand-ins in one review of the commit;
+  the other review measured the first two and read the third and
+  fourth. The commit's message names the first and, of the second,
+  says that the earlier
   lines fail first, which holds only for a Nix that never applies
   `max-silent-time`. In the package checks (`nix-functional-tests`, also
   the static one) such a wait is a hang of the build; in the
@@ -505,16 +568,19 @@ this file and `maintainers/integration-status.sh`.
   to a package gate.
 - Rows 2 and 37 merge `nix-fix/fork-safety` at ca173f4d61 and at
   48c26b6fbf, two commits later; `integration-status.sh` compares only
-  row 37 with the branch's tips, as for the pairs below. When this was
-  written both tips, the local one and this fork's, were still at
-  ca173f4d61, which the script reports as OLDER; 48c26b6fbf becomes the
-  fork's tip in the push that carries this merge.
+  row 37 with the branch's tips, as for the pairs below. Both tips, the
+  local one and this fork's, are at 48c26b6fbf.
   Rows 38 and 40 merge `nix-fix/build-hook-handshake` at 70390d8cbe and
   at 6142a7ee6f, and rows 36 and 41
   `nix-fix/builder-setup-in-worker-loop` at f015f7b15f and at
   ec4ef44fe6, each one commit later; the script again compares only the
   later row of each pair. The tips of these two branches are at the
   later commits.
+  Rows 39 and 42 merge `nix-fix/filename-literal-ubsan` at f3882b79f6
+  and at 448fcd00a0, one commit later, in the same way. When this was
+  written this fork's tip of that branch was still at f3882b79f6,
+  which the script reports as OLDER; 448fcd00a0 becomes the fork's tip
+  in the push that carries this merge.
 - Merge 37 (from the pointed review of ea80f0ec99; read in the code,
   not reproduced): the interrupt check it adds to `spawnBuildChild`
   throws after the request for a build child was sent. The build child
@@ -544,7 +610,13 @@ this file and `maintainers/integration-status.sh`.
   `!hook &&` in `tryBuildHook` was in this list too, which makes a goal
   ignore a second "connecting" from the hook it already holds
   (`nix __build-remote` says it once per machine it tries); the test's
-  case of two machines that cannot be connected to now pins it.
+  case of two machines that cannot be connected to now pins it,
+  through a crash: without the guard Nix ends that case's build with a
+  segmentation fault after the first of four `cannot build on` lines,
+  and the test fails there (measured at 16546f9d68, 6 of 6 runs, by
+  the review of that commit). A second take that does not crash would
+  hang the case instead: see the entry on tests without a time limit
+  of their own.
 - Merge 38, a wait without a limit. A hook that has said "connecting"
   and then never answers is waited for by its goal for ever: Nix
   applies neither `timeout` nor `max-silent-time` to a hook, so the
@@ -560,9 +632,14 @@ this file and `maintainers/integration-status.sh`.
   SIGTERM costs up to `build-hook-kill-timeout` (500 ms), one after the
   other, so up to 32 s for 64 of them. That Nix does not block while a
   hook connects was pinned at da34491316 by one check of the test, that
-  the second build's hook is started before the first has accepted; the
-  integration-only case repeats that check with an evaluation store
-  (not run against a Nix that blocks).
+  the second build's hook is started before the first has accepted.
+  Now three checks pin it: that one, the same check in the
+  integration-only case with an evaluation store, and the count of
+  `cannot build on` lines in the case of two machines (2 instead of 4
+  when Nix blocks). With a Nix that ignores the hook's message the
+  first fails, and with the first switched off the second does
+  (measured by the review of 16546f9d68; the third by a review of the
+  branch's commit).
 - Merge 38, slots that come free without a wake-up for a goal that
   could use them. Each is bounded by `build-poll-interval`, and none is
   worse than upstream, which only polls. A hook that said "connecting"
@@ -632,13 +709,51 @@ this file and `maintainers/integration-status.sh`.
   own lines are that head's. `integration-status.sh` knows a branch by
   its name, so it checks the two rows separately, each against its own
   branch's tips, and does not report row 9 as superseded as it does rows
-  3, 24 and 26; it would report `nix-fix/u98-storepath` only if that
-  branch moved.
+  2, 3, 24, 26, 36, 38 and 39; it would report `nix-fix/u98-storepath`
+  only if that branch moved.
 - Every merged branch exists in this fork, and this branch merges its tip:
   the branches are what integration is made of, and each is the source of
-  its upstream PR. When this was written the branches of rows 34, 35,
-  39, of rows 36 and 41 and of rows 38 and 40 were not in this fork
-  yet; they are pushed with this branch.
+  its upstream PR. When this was written the branches of rows 43 and
+  44 were not in this fork yet, and the branch of rows 39 and 42 was
+  there without row 42's commit; they are pushed with this branch.
+- The database of the lookup cache has a name of this branch's own
+  since merge 43, `binary-cache-v9-integration.sqlite`. Nothing but
+  the name separates the files of builds that differ in the cache's
+  schema or in its key, so the rule is: one name, one schema and one
+  key rule, among all trees whose builds can meet in a cache
+  directory. When a merge conflicts on that line (upstream's next
+  number, or another branch's schema), the resolution is a NEW name
+  of this branch's own: never upstream's name, and never the old
+  name with the new schema or key. Two sides that make the same
+  rename merge without a conflict, which is why the name here is not
+  of upstream's form.
+  No test here can see another tree's use of a name: the branch's
+  two tests pass if the name goes back to the branch's
+  `binary-cache-v9.sqlite` (measured), and no other test names the
+  database. What holds the rule is a check at every merge and rebase
+  of this branch: a script, kept with the notes in the repository
+  where the merges are made, reads the name, the schema text and the
+  key rule at every ref and at every first-parent commit behind the
+  candidate, and fails if the candidate's name is written anywhere
+  with another schema or key rule. Controls (measured): it fails for
+  merge 43 without its one line, where 25 refs write
+  `binary-cache-v9.sqlite` otherwise, and for the name of merge 43
+  kept with a changed schema; it passes for a new name with that
+  schema. It reads the schema from the SQL text and the key rule from
+  the use of `diskCacheKey`; a change that it cannot see by those
+  needs a new name all the same.
+- Merges 43 and 44, as decided: `trusted` is not part of the lookup
+  cache's key, so a URL listed with and without `trusted=1` shares
+  its entries. An answer that a URL gave while it was not trusted,
+  and that was refused for want of a signature, stays in the cache
+  and counts as that URL's answer once the URL is marked trusted, for
+  as long as the entry lives and without the server being asked
+  again: an unsigned path (measured by the author of merge 43's
+  commit) or an unsigned build trace entry (measured by a review of
+  merge 44's commit); neither was rerun on this tree. It matters only
+  where whoever answers at the URL changed in between. Wiping the
+  cache when a URL is first marked trusted closes it (the manual's
+  command under `narinfo-cache-negative-ttl`).
 
 ## How to check staleness
 
