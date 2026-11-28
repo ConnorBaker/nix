@@ -151,11 +151,11 @@ protected:
     }
 
     /**
-     * Whether the outputs of a floating derivation (`isFloating`) are
-     * written under a root that only this derivation's build uses
-     * (`realPathInHost`). The fallback path that the builder is told
-     * for such an output then names nothing on the host, and does not
-     * have to be unique to the derivation (`makeFallbackPath`).
+     * Whether an output of this derivation that is told a fallback
+     * path is written under a root that only this derivation's build
+     * uses (`realPathInHost`). The fallback path that the builder is
+     * told then names nothing on the host, and does not have to be
+     * unique to the derivation (`makeFallbackPath`).
      */
     virtual bool fallbackOutputsUnderOwnRoot()
     {

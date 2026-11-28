@@ -25,7 +25,7 @@ struct ExternalDerivationBuilder : UnixDerivationBuilderImpl
     }
 
     /**
-     * For a floating derivation (`isFloating`): the directory
+     * Where `fallbackOutputsUnderOwnRoot()`: the directory
      * `<drv>.chroot` in the store directory. Only this derivation's
      * build uses it, and the program leaves the outputs under it (see
      * `realPathInHost`). Unset otherwise.
@@ -34,17 +34,21 @@ struct ExternalDerivationBuilder : UnixDerivationBuilderImpl
 
     bool fallbackOutputsUnderOwnRoot() override
     {
-        /* A builder for a Darwin system cannot be given a view of the
+        /* Only a floating derivation (`isFloating`) gets a root, and
+           `prepareSandbox()` makes it exactly where this is true: a
+           path without the derivation is never told without a root.
+
+           A builder for a Darwin system cannot be given a view of the
            store of its own, so a program that runs it has it write at
            the path it is told. There that path stays the derivation's
            alone. This is a guard on the name of the system; what binds
            a program is in the documentation of `external-builders`. */
-        return !drv.platform.ends_with("-darwin");
+        return isFloating() && !drv.platform.ends_with("-darwin");
     }
 
     std::filesystem::path realPathInHost(const StorePath & p) override
     {
-        return ownRoot ? ownRoot->path() / "outputs" / p.to_string() : store->toRealPath(p);
+        return ownRoot ? ownRoot->path() / "outputs" / p.to_string() : UnixDerivationBuilderImpl::realPathInHost(p);
     }
 
     void prepareSandbox() override
@@ -53,7 +57,7 @@ struct ExternalDerivationBuilder : UnixDerivationBuilderImpl
            builder's responsibility; don't reject derivations the
            local platform could not sandbox itself. */
 
-        if (isFloating() && fallbackOutputsUnderOwnRoot()) {
+        if (fallbackOutputsUnderOwnRoot()) {
             /* The root has the name of a chroot builder's, which the
                garbage collector leaves alone while the derivation is
                being built. The goal holds this derivation's output
