@@ -143,10 +143,12 @@ fromBuilder
 # fails one goal: the line of `step`, from the request that was refused
 # the other derivation, comes before the line written after that request.
 # What the builder copied from `step`, the path it was told as text, now
-# reads as its own output path.
+# reads as its own output path. From inside `step` a derivation of the
+# outer build's name is refused too.
 cp floating-scratch.nix "$config_nix" "$sync"
 outPath=$(build --keep-going --arg variants '[ "o" ]' --argstr nixBinDir "$(dirname "$(type -p nix)")")
 grepQuiet "is being built from inside a build with the same name and output 'out'" "$sync/refused"
+grepQuiet "is being built from inside a build with the same name" "$sync/refused-below"
 fromBuilder
 [[ $variant == o && $told == "$path" ]]
 fromBuilder

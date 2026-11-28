@@ -12,7 +12,9 @@
 # builder goes on to start builds from inside its own, with the path it
 # was told as their variant: in one request a derivation of its own name
 # and one named `step`, which must fail; a line to `up`; then `step`
-# alone, whose output it copies into its own.
+# alone, whose output it copies into its own. `step` is told which build
+# it is inside (`enclosing`), and from inside its own build asks for a
+# derivation of that build's name, which must fail two builds down too.
 {
   name,
   names ? [ name ],
@@ -22,6 +24,7 @@
   cmd ? "",
   system ? null,
   nixBinDir ? null,
+  enclosing ? null,
   inputAddressed ? false,
 }:
 with import ./config.nix;
@@ -33,18 +36,29 @@ let
       nix-build --no-out-link --extra-experimental-features ca-derivations $sync/floating-scratch.nix \
         --argstr sync $sync --argstr system $system --arg variants "[ \"''${told:-$out}\" ]" "$@"
     }
-    if inner --argstr name $name --arg names "[ \"$name\" \"step\" ]" 2> $sync/refused; then exit 1; fi
+    inside="--arg enclosing {name=\"$name\";nixBinDir=\"${nixBinDir}\";}"
+    if inner --argstr name $name --arg names "[ \"$name\" \"step\" ]" $inside 2> $sync/refused; then exit 1; fi
     cat $sync/refused >&2
     echo "request-1 - -" > $sync/up
-    cp $(inner --argstr name step)/variant $out/rpath
+    cp $(inner --argstr name step $inside)/variant $out/rpath
+  '';
+  below = ''
+    PATH=${enclosing.nixBinDir}:$PATH
+    export HOME=$TMPDIR
+    if nix-build --no-out-link --extra-experimental-features ca-derivations $sync/floating-scratch.nix \
+      --argstr sync $sync --argstr system $system --argstr name ${enclosing.name} --arg variants '[ "below" ]' \
+      2> $sync/refused-below; then exit 1; fi
   '';
 in
 map (
   { name, variant }:
+  let
+    deep = enclosing != null && name == "step";
+  in
   mkDerivation (
     {
       inherit name variant sync;
-      requiredSystemFeatures = if nixBinDir == null then [ ] else [ "recursive-nix" ];
+      requiredSystemFeatures = if nixBinDir == null && !deep then [ ] else [ "recursive-nix" ];
       buildCommand = ''
         if [ -e $out ]; then state=exists; else state=absent; fi
         mkdir $out
@@ -53,6 +67,7 @@ map (
         ${if hold then "read -r word < $sync/down" else ""}
         ${cmd}
         ${if nixBinDir == null then "" else nested}
+        ${if deep then below else ""}
       '';
     }
     // (if system == null then { } else { inherit system; })
