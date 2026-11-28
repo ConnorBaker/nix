@@ -35,6 +35,11 @@ public:
         return false;
     }
 
+    inline bool fallbackOutputsUnderOwnRoot() override
+    {
+        return true;
+    }
+
     void setBuildTmpDir() override;
 
     std::filesystem::path tmpDirInSandbox() override;

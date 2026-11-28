@@ -1008,6 +1008,7 @@ Goal::Co<DerivationBuildingGoal::LocalBuildOutcome> DerivationBuildingGoal::buil
                      * Worker to share scheduling state.
                      */
                     Worker freshWorker{goal.worker.store, goal.worker.evalStore};
+                    freshWorker.enclosingScratchPaths = context.enclosingScratchPaths;
                     auto builder = makeRestrictedBuilder(freshWorker, context);
                     daemon::processConnection(
                         store, std::move(from), std::move(to), NotTrusted, recursiveFlag, builder.get_ptr());
@@ -1080,9 +1081,20 @@ Goal::Co<DerivationBuildingGoal::LocalBuildOutcome> DerivationBuildingGoal::buil
                                 worker.ioport.get()
 #endif
                             );
+            builder->enclosingScratchPaths = worker.enclosingScratchPaths;
         }
 
-        if (!builder->startBuild()) {
+        bool started;
+        try {
+            started = builder->startBuild().has_value();
+        } catch (BuildError & e) {
+            /* This build cannot be run as asked for. That fails this
+               goal, as when its outputs cannot be registered, and not
+               the whole run of the worker. The builder and the output
+               locks are released as this coroutine ends. */
+            co_return std::move(e);
+        }
+        if (!started) {
             if (!actLock)
                 actLock = std::make_unique<Activity>(
                     *logger,

@@ -78,9 +78,14 @@ protected:
      *   put here.
      *
      * - Floating content-addressing derivations do not know their final build
-     *   output paths until the outputs are hashed, so random locations are
-     *   used, and then renamed. The randomness helps guard against hidden
-     *   self-references.
+     *   output paths until the outputs are hashed, so a fallback path is
+     *   used, and the output is renamed afterwards. The fallback path is the
+     *   same at every build of the derivation, and where the build writes
+     *   under a root of its own it is the same for every derivation of that
+     *   name. Registration rewrites its hash part to the final path's
+     *   wherever it occurs in an output: an occurrence means "this output
+     *   of the build that registers these bytes", wherever the bytes came
+     *   from.
      */
     OutputPathMap scratchOutputs;
 

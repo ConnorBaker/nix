@@ -150,6 +150,29 @@ protected:
         return true;
     }
 
+    /**
+     * Whether an output of this derivation that is told a fallback
+     * path is written under a root that only this derivation's build
+     * uses (`realPathInHost`). The fallback path that the builder is
+     * told then names nothing on the host, and does not have to be
+     * unique to the derivation (`makeFallbackPath`).
+     */
+    virtual bool fallbackOutputsUnderOwnRoot()
+    {
+        return false;
+    }
+
+    /**
+     * Whether the derivation is floating content-addressed: the paths
+     * of its outputs are not known before it is built, and it is not
+     * impure. (The builder of an impure derivation is told a random
+     * path, which the goal chooses.)
+     */
+    bool isFloating() const
+    {
+        return !derivationType.hasKnownOutputPaths() && !derivationType.isImpure();
+    }
+
 public:
 
     std::optional<Descriptor> startBuild() override;
@@ -359,8 +382,8 @@ private:
     StorePath makeFallbackPath(const StorePath & path);
 
     /**
-     * Make a path to another based on the output name along with the
-     * derivation hash.
+     * Make a path to another based on the output name, and on the
+     * derivation hash unless `fallbackOutputsUnderOwnRoot()`.
      *
      * @todo Add option to randomize, so we can audit whether our
      * rewrites caught everything

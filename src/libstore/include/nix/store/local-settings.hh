@@ -687,6 +687,9 @@ public:
               "out": "/nix/store/2yx2prgx…-hello-2.12.2"
               …
             },
+            "hostOutputs": {
+              "out": "/nix/store/2yx2prgx…-hello-2.12.2"
+            },
             "inputPaths": [
               "/nix/store/14dciax3…-glibc-2.32-54-dev",
               "/nix/store/1azs5s8z…-gettext-0.21",
@@ -709,6 +712,17 @@ public:
           The derivation need not be present in the store, e.g. for a build received over `nix-store --serve` or from a trusted daemon client.
           For a derivation that is resolved before it is built (such as a floating content-addressing derivation), it is the path of the resolved derivation.
           Otherwise, e.g. for an input-addressed derivation that does not depend on floating content-addressing derivations, it is the path of the original derivation.
+
+          `outputs` gives, for each output, the store path that the builder must see and write as that output.
+          `hostOutputs` gives the place on this machine where *program* must leave that output when the build is done.
+          `version` is 2 if that place is not where the `outputs` path is in `realStoreDir`, for some output, and 1 otherwise.
+
+          It is 2 for a floating content-addressing derivation, unless the derivation is impure or is for a Darwin system.
+          (The builder of an impure derivation is told a random path, and its document has version 1.)
+          The paths in `outputs` then do not depend on the derivation, so that two builds running at the same time can have the same ones, and each `hostOutputs` path is in a directory that exists, belongs to the user that *program* runs as, and is used by this build alone.
+          A program that accepts a version 2 document must run the builder so that the location the builder writes as `outputs.<name>` is one that no other build can see or write.
+          If it cannot, it must refuse the document.
+          A program that knows only version 1 must refuse every other version: if it left an output where `outputs` says, the build would fail.
         )",
         {},   // aliases
         true, // document default

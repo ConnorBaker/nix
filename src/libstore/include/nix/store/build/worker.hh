@@ -275,6 +275,12 @@ public:
      */
     bool tryBuildHook = true;
 
+    /**
+     * If this worker serves the recursive Nix daemon of a build: that
+     * build's `RestrictionContext::enclosingScratchPaths`.
+     */
+    StorePathSet enclosingScratchPaths;
+
     Worker(Store & store, Store & evalStore);
     ~Worker();
 

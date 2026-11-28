@@ -273,6 +273,21 @@ static void checkNotWorldWritable(std::filesystem::path path)
 
 std::optional<Descriptor> UnixDerivationBuilderImpl::startBuild()
 {
+    /* Derivations of one name are told one fallback path. In a build
+       started from inside a build of that name (recursive Nix), the
+       path the outer build passes on as text would become the inner
+       build's output path at registration, and the outer build would
+       take that for its own. Such a build is refused before anything
+       is made for it. */
+    for (auto & [outputName, status] : initialOutputs)
+        if ((!status.known || isFloating()) && enclosingScratchPaths.contains(makeFallbackPath(outputName)))
+            throw BuildError(
+                BuildResult::Failure::InputRejected,
+                "derivation '%s' is being built from inside a build with the same name and output '%s'; "
+                "the two would be given the same output path during the build",
+                store->printStorePath(drvPath),
+                outputName);
+
     if (useBuildUsers(localSettings)) {
         if (!buildUser)
             buildUser = getBuildUser();
@@ -318,8 +333,12 @@ std::optional<Descriptor> UnixDerivationBuilderImpl::startBuild()
            after the build, we discard the redirected outputs
            corresponding to the valid outputs, and rewrite the
            contents of the new outputs to replace the dummy strings
-           with the actual hashes. */
-        auto scratchPath = !status.known ? makeFallbackPath(outputName)
+           with the actual hashes.
+
+           Floating outputs always build under the placeholder: their
+           content may depend on $out beyond rewritable self references. */
+        const bool floating = isFloating();
+        auto scratchPath = !status.known || floating ? makeFallbackPath(outputName)
                            : !needsHashRewrite()
                                /* Can always use original path in sandbox */
                                ? status.known->path
@@ -340,8 +359,19 @@ std::optional<Descriptor> UnixDerivationBuilderImpl::startBuild()
         inputRewrites[hashPlaceholder(outputName)] = store->printStorePath(scratchPath);
 
         /* Additional tasks if we know the final path a priori. */
-        if (!status.known)
+        if (!status.known || floating) {
+            /* A fallback path that is not under a root of the build's own
+               is in the store itself, where a build that failed has left
+               its files. The path is this derivation's alone and the
+               goal holds this derivation's output locks, so nothing else
+               is using it: remove it now, and when the build is done
+               (`cleanupBuild`). */
+            if (!fallbackOutputsUnderOwnRoot()) {
+                deletePath(store->toRealPath(scratchPath));
+                redirectedOutputs.insert_or_assign(scratchPath, scratchPath);
+            }
             continue;
+        }
         auto fixedFinalPath = status.known->path;
 
         /* Additional tasks if the final and scratch are both known and
@@ -722,6 +752,10 @@ void UnixDerivationBuilderImpl::startDaemon()
     }
 
     auto storeForDaemon = this->store->makeRecursiveNixStore(*this);
+
+    /* What a build started from inside this one must not be told. */
+    for (auto & [_, path] : scratchOutputs)
+        enclosingScratchPaths.insert(path);
 
     /* The build goal has locked the outputs whose paths are known. */
     for (auto & [_, output] : outputsAndOptPaths(drv, *store))
@@ -1141,7 +1175,16 @@ StorePath UnixDerivationBuilderImpl::makeFallbackPath(OutputNameView outputName)
     // See doc/manual/source/protocols/store-path.md for details
     // TODO: We may want to separate the responsibilities of constructing the path fingerprint and of actually doing the
     // hashing
-    auto pathType = "rewrite:" + std::string(drvPath.to_string()) + ":name:" + std::string(outputName);
+    //
+    // Where the output is written under a root of the build's own, this path names nothing on the host, and the
+    // derivation is left out of it: every derivation of this name is told the same path for this output, so that
+    // what it builds does not change with its inputs through the path alone. Elsewhere the path is in the store
+    // itself and has to be the derivation's alone. The string is a compatibility commitment: an output can keep the
+    // path it was told in a form that registration cannot rewrite, and then changes when the string does.
+    std::string pathType = "rewrite:";
+    if (!fallbackOutputsUnderOwnRoot())
+        pathType += std::string(drvPath.to_string()) + ":";
+    pathType += "name:" + std::string(outputName);
     return store->makeStorePath(
         pathType,
         // pass an all-zeroes hash
