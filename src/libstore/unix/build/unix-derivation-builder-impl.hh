@@ -151,15 +151,26 @@ protected:
     }
 
     /**
-     * Whether an output whose final path is not known is written under
-     * a root that only this derivation's build uses (`realPathInHost`).
-     * The fallback path that the builder is told for such an output
-     * then names nothing on the host, and does not have to be unique to
-     * the derivation (`makeFallbackPath`).
+     * Whether the outputs of a floating derivation (`isFloating`) are
+     * written under a root that only this derivation's build uses
+     * (`realPathInHost`). The fallback path that the builder is told
+     * for such an output then names nothing on the host, and does not
+     * have to be unique to the derivation (`makeFallbackPath`).
      */
     virtual bool fallbackOutputsUnderOwnRoot()
     {
         return false;
+    }
+
+    /**
+     * Whether the derivation is floating content-addressed: the paths
+     * of its outputs are not known before it is built, and it is not
+     * impure. (The builder of an impure derivation is told a random
+     * path, which the goal chooses.)
+     */
+    bool isFloating() const
+    {
+        return !derivationType.hasKnownOutputPaths() && !derivationType.isImpure();
     }
 
 public:

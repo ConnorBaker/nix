@@ -9,7 +9,7 @@ TODO_NixOS
 
 needLocalStore "'--external-builders' can’t be used with the daemon"
 
-enableFeatures "ca-derivations external-builders recursive-nix"
+enableFeatures "ca-derivations external-builders recursive-nix impure-derivations"
 
 # Builders talk to this script over two FIFOs, as in
 # linux-sandbox-floating.sh: nothing here sleeps or has a deadline, and if
@@ -47,11 +47,13 @@ exec "\$builder" \$args
 EOF
 chmod +x "$program"
 
-# build <what the program does> <system> <arguments>
+# build <what the program does> <system> <arguments>, with `nix-build`
+# or with the command in `nixBuild`
 build() {
     local mode=$1 system=$2
     shift 2
-    nix-build --no-out-link ./floating-scratch.nix --argstr sync "$sync" --argstr name floating \
+    # shellcheck disable=SC2086
+    ${nixBuild:-nix-build --no-out-link} ./floating-scratch.nix --argstr sync "$sync" --argstr name floating \
         --argstr system "$system" \
         --external-builders "[{\"systems\": [\"$system\"], \"program\": \"$program\", \"args\": [\"$mode\"]}]" \
         "$@"
@@ -128,6 +130,17 @@ fromBuilder
 other=$told
 fromBuilder
 [[ $told != "$other" && $told != "$path" && $other != "$path" ]]
+
+# An impure derivation is built as it was before a build had a root: with
+# a version 1 document, and told another, random path at every build.
+# (`nix-build` cannot print the output of one.)
+for _ in 1 2; do
+    nixBuild="nix build --no-link -f" build cooperates x68_46-xunil --arg impure true
+done
+fromBuilder
+other=$told
+fromBuilder
+[[ $told != "$other" && $(tail -n 2 "$offered" | jq -s -c 'map(.version)') == "[1,1]" ]]
 
 # A root that a killed build left behind, with something where the output
 # is to be left: the next build of that derivation finds nothing there,

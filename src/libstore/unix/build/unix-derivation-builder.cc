@@ -319,7 +319,7 @@ std::optional<Descriptor> UnixDerivationBuilderImpl::startBuild()
 
            Floating outputs always build under the placeholder: their
            content may depend on $out beyond rewritable self references. */
-        const bool floating = !derivationType.hasKnownOutputPaths() && !derivationType.isImpure();
+        const bool floating = isFloating();
         auto scratchPath = !status.known || floating ? makeFallbackPath(outputName)
                            : !needsHashRewrite()
                                /* Can always use original path in sandbox */

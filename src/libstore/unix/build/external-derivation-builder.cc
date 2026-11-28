@@ -25,7 +25,7 @@ struct ExternalDerivationBuilder : UnixDerivationBuilderImpl
     }
 
     /**
-     * For a derivation whose output paths are not known: the directory
+     * For a floating derivation (`isFloating`): the directory
      * `<drv>.chroot` in the store directory. Only this derivation's
      * build uses it, and the program leaves the outputs under it (see
      * `realPathInHost`). Unset otherwise.
@@ -53,7 +53,7 @@ struct ExternalDerivationBuilder : UnixDerivationBuilderImpl
            builder's responsibility; don't reject derivations the
            local platform could not sandbox itself. */
 
-        if (!derivationType.hasKnownOutputPaths() && fallbackOutputsUnderOwnRoot()) {
+        if (isFloating() && fallbackOutputsUnderOwnRoot()) {
             /* The root has the name of a chroot builder's, which the
                garbage collector leaves alone while the derivation is
                being built. The goal holds this derivation's output

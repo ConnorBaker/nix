@@ -1,5 +1,6 @@
-# Floating content-addressed derivations, one per element of `names` and
-# of `variants`. A builder writes its output and then one line to the FIFO
+# Floating content-addressed derivations (input-addressed or impure ones
+# with `inputAddressed` or `impure`), one per element of `names` and of
+# `variants`. A builder writes its output and then one line to the FIFO
 # `up` in the directory `sync`: its variant, the path it was told to write,
 # and whether something was there when it started. If `hold` is set it then
 # reads a word from the FIFO `down`. `cmd` runs last.
@@ -26,6 +27,7 @@
   nixBinDir ? null,
   enclosing ? null,
   inputAddressed ? false,
+  impure ? false,
 }:
 with import ./config.nix;
 let
@@ -74,6 +76,8 @@ map (
     // (
       if inputAddressed then
         { }
+      else if impure then
+        { __impure = true; }
       else
         {
           __contentAddressed = true;
