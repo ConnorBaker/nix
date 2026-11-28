@@ -105,7 +105,8 @@ done
 # A directory at the place in the store directory that the path names is
 # not what the builder finds, even when it is passed into the sandbox.
 mkdir "$realStore/$(basename "$path")"
-build --arg variants '[ "s" ]' --option extra-sandbox-paths "$path=$realStore/$(basename "$path")"
+build --arg variants '[ "s" ]' --arg outputs '[ "out" "dev" ]' \
+    --option extra-sandbox-paths "$path=$realStore/$(basename "$path")"
 fromBuilder
 [[ $variant == s && $told == "$path" && $state == absent ]]
 

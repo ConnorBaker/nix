@@ -35,14 +35,14 @@ if [[ \$1 == version-1-only && \$(jq .version < "\$2") != 1 ]]; then
     exit 1
 fi
 printf "\2\n"
-hostOutput=\$(jq -r .hostOutputs.out < "\$2")
+hostOutputs=\$(jq -r '.hostOutputs | to_entries[] | @sh "export \(.key)=\(.value)"' < "\$2")
 tmp=\$(jq -r .tmpDir < "\$2")
 builder=\$(jq -r .builder < "\$2")
 args=\$(jq -r '.args | join(" ")' < "\$2")
 eval "\$(jq -r '.env | to_entries[] | @sh "export \(.key)=\(.value)"' < "\$2")"
 export told=\$out TMPDIR=\$tmp
 if [[ -n \${NIX_REMOTE-} ]]; then export NIX_REMOTE=unix://\$tmp/.nix-socket; fi
-if [[ \$1 != ignores-host-outputs ]]; then out=\$hostOutput; fi
+if [[ \$1 != ignores-host-outputs ]]; then eval "\$hostOutputs"; fi
 exec "\$builder" \$args
 EOF
 chmod +x "$program"
@@ -171,7 +171,7 @@ nix-store --delete "$known"
 # From inside `step` a derivation of the outer builds' name is refused too.
 cp floating-scratch.nix "$config_nix" "$sync"
 outPaths=$(build cooperates x68_46-xunil --keep-going --keep-failed --arg variants '[ "o" "p" ]' \
-    --argstr nixBinDir "$(dirname "$(type -p nix)")")
+    --arg outputs '[ "out" "dev" ]' --argstr nixBinDir "$(dirname "$(type -p nix)")")
 grepQuiet "is being built from inside a build with the same name and output 'out'" "$sync/refused"
 grepQuiet "is being built from inside a build with the same name" "$sync/refused-below"
 # Nothing was made for a build that was refused, so nothing of it is kept.

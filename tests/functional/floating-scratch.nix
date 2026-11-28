@@ -1,8 +1,8 @@
 # Floating content-addressed derivations (input-addressed or impure ones
 # with `inputAddressed` or `impure`), one per element of `names` and of
-# `variants`. A builder writes its output and then one line to the FIFO
-# `up` in the directory `sync`: its variant, the path it was told to write,
-# and whether something was there when it started. If `hold` is set it then
+# `variants`. A builder makes its `outputs` and then writes one line to the
+# FIFO `up` in the directory `sync`: its variant, the path it was told for
+# `out`, and whether something was there when it started. If `hold` is set it then
 # reads a word from the FIFO `down`. `cmd` runs last.
 #
 # A test's external builder program that cannot give a builder a view of
@@ -20,6 +20,7 @@
   name,
   names ? [ name ],
   variants ? [ "a" ],
+  outputs ? [ "out" ],
   sync,
   hold ? false,
   cmd ? "",
@@ -49,7 +50,7 @@ let
     export HOME=$TMPDIR
     if nix-build --no-out-link --extra-experimental-features ca-derivations $sync/floating-scratch.nix \
       --argstr sync $sync --argstr system $system --argstr name ${enclosing.name} --arg variants '[ "below" ]' \
-      2> $sync/refused-below; then exit 1; fi
+      --arg outputs '[ "out" "bin" ]' 2> $sync/refused-below; then exit 1; fi
   '';
 in
 map (
@@ -60,10 +61,11 @@ map (
   mkDerivation (
     {
       inherit name variant sync;
+      inherit outputs;
       requiredSystemFeatures = if nixBinDir == null && !deep then [ ] else [ "recursive-nix" ];
       buildCommand = ''
         if [ -e $out ]; then state=exists; else state=absent; fi
-        mkdir $out
+        for o in $outputs; do mkdir ''${!o}; done
         echo $variant > $out/variant
         echo "$variant ''${told:-$out} $state" > $sync/up
         ${if hold then "read -r word < $sync/down" else ""}
