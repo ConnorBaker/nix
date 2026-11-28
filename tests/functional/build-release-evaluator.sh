@@ -24,7 +24,7 @@ rssDuringBuildWait() {
     local size=$1 dir="$TEST_ROOT/release-$1" pid rss i
     mkdir -p "$dir"
     # Not GC_PRINT_STATS: the collector's logging overwrites the stack it
-    # scans and so hides the retention this test is for.
+    # scans, so the client would not be measured as users run it.
     RELEASE_SIZE=$size RELEASE_DIR=$dir \
         nix build --no-link --impure -f ./build-release-evaluator.nix drv 2> "$dir/stderr" &
     pid=$!
