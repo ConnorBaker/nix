@@ -342,6 +342,20 @@ std::optional<Descriptor> UnixDerivationBuilderImpl::startBuild()
 
         /* Additional tasks if we know the final path a priori. */
         if (!status.known || floating) {
+            /* Derivations of one name are told one fallback path. In a
+               build started from inside a build of that name
+               (recursive Nix), the path the outer build passes on as
+               text would become the inner build's output path at
+               registration, and the outer build would take that for
+               its own. */
+            if (enclosingScratchPaths.contains(scratchPath))
+                throw BuildError(
+                    BuildResult::Failure::InputRejected,
+                    "derivation '%s' is being built from inside a build with the same name and output '%s'; "
+                    "the two would be given the same output path during the build",
+                    store->printStorePath(drvPath),
+                    outputName);
+
             /* A fallback path that is not under a root of the build's own
                is in the store itself, where a build that failed has left
                its files. The path is this derivation's alone and the
@@ -724,6 +738,10 @@ void UnixDerivationBuilderImpl::startDaemon()
     }
 
     auto storeForDaemon = this->store->makeRecursiveNixStore(*this);
+
+    /* What a build started from inside this one must not be told. */
+    for (auto & [_, path] : scratchOutputs)
+        enclosingScratchPaths.insert(path);
 
     /* The build goal has locked the outputs whose paths are known. */
     for (auto & [_, output] : outputsAndOptPaths(drv, *store))

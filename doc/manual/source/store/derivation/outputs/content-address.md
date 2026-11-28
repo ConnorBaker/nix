@@ -164,6 +164,7 @@ A *deterministic* content-addressing derivation should produce outputs with the 
   When an output is registered, each occurrence of a provisional path in it is replaced by the final path of the output it stands for, whichever build wrote those bytes.
   A provisional path thus means "this output of the build that registers these bytes".
   Bytes that hold the provisional path of another build of the same name (text passed on through recursive Nix, or compressed data in which the path was hidden when that other output was registered) come to refer to the output that now contains them.
+  A build that is started from inside another build through [recursive Nix](@docroot@/development/experimental-features.md#xp-feature-recursive-nix) and would be given one of that build's provisional paths, because the two have the same name and output name, is refused.
 
 ### Floating versus Fixed
 

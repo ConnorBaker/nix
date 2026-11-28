@@ -9,7 +9,7 @@ TODO_NixOS
 
 needLocalStore "'--external-builders' can’t be used with the daemon"
 
-enableFeatures "ca-derivations external-builders"
+enableFeatures "ca-derivations external-builders recursive-nix"
 
 # Builders talk to this script over two FIFOs, as in
 # linux-sandbox-floating.sh: nothing here sleeps or has a deadline, and if
@@ -36,10 +36,12 @@ if [[ \$1 == version-1-only && \$(jq .version < "\$2") != 1 ]]; then
 fi
 printf "\2\n"
 hostOutput=\$(jq -r .hostOutputs.out < "\$2")
+tmp=\$(jq -r .tmpDir < "\$2")
 builder=\$(jq -r .builder < "\$2")
 args=\$(jq -r '.args | join(" ")' < "\$2")
 eval "\$(jq -r '.env | to_entries[] | @sh "export \(.key)=\(.value)"' < "\$2")"
-export told=\$out
+export told=\$out TMPDIR=\$tmp
+if [[ -n \${NIX_REMOTE-} ]]; then export NIX_REMOTE=unix://\$tmp/.nix-socket; fi
 if [[ \$1 != ignores-host-outputs ]]; then out=\$hostOutput; fi
 exec "\$builder" \$args
 EOF
@@ -137,6 +139,33 @@ build cooperates x68_46-xunil --arg variants '[ "k" ]'
 fromBuilder
 [[ $variant == k && $state == absent ]]
 [[ ! -e $drv.chroot ]]
+
+# Two more derivations of the name, whose builders start builds from
+# inside their own (see floating-scratch.nix). A derivation of that name
+# is refused there: it would be told the path of the build it is started
+# from. That fails one goal: the first builder's line is followed by the
+# line of `step`, built by the request that was refused the other
+# derivation, and only then by the line written after that request.
+# `step` is told another path and keeps the one it was handed as text. It
+# is one derivation for both builds, so it has no line after the second.
+cp floating-scratch.nix "$config_nix" "$sync"
+outPaths=$(build cooperates x68_46-xunil --keep-going --arg variants '[ "o" "p" ]' \
+    --argstr nixBinDir "$(dirname "$(type -p nix)")")
+grepQuiet "is being built from inside a build with the same name and output 'out'" "$sync/refused"
+fromBuilder
+[[ $told == "$path" ]]
+fromBuilder
+[[ $variant == "$path" && $told != "$path" ]]
+fromBuilder
+[[ $variant == request-1 ]]
+fromBuilder
+[[ $told == "$path" ]]
+fromBuilder
+[[ $variant == request-1 ]]
+# What each build copied from `step` now reads as its own output path.
+for outPath in $outPaths; do
+    [[ $(< "$outPath/rpath") == "$outPath" ]]
+done
 
 # In every document the program was offered, the version is 2 exactly if
 # an output is to be left somewhere else than where the builder is told

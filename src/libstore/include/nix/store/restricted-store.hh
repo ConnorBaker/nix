@@ -45,6 +45,13 @@ public:
      */
     HeldLocks locksHeld;
 
+    /**
+     * The paths that this build, and the builds it runs inside, were
+     * told to write their outputs to. A build started from inside this
+     * one is refused if it would be told one of them.
+     */
+    StorePathSet enclosingScratchPaths;
+
     struct State
     {
         /**

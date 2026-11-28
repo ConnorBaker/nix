@@ -12,10 +12,12 @@ TODO_NixOS
 requireSandboxSupport
 requiresUnprivilegedUserNamespaces
 
-# As in linux-sandbox.sh: $SHELL is bind-mounted with the Nix store.
+# As in linux-sandbox.sh: $SHELL is bind-mounted with the Nix store. So is
+# the Nix that a builder runs in the last check.
 if [[ ! $SHELL =~ /nix/store ]]; then skipTest "Shell is not from Nix store"; fi
+if [[ $(type -p nix) != /nix/store/* ]]; then skipTest "Nix is not from Nix store"; fi
 
-enableFeatures "ca-derivations external-builders"
+enableFeatures "ca-derivations external-builders recursive-nix"
 
 export NIX_STORE_DIR=/my/store
 export NIX_REMOTE=$TEST_ROOT/store0
@@ -135,3 +137,20 @@ build --arg variants '[ "h" ]' \
     --external-builders "[{\"systems\": [\"$system\"], \"program\": \"$declines\", \"args\": []}]"
 fromBuilder
 [[ $variant == h && $told == "$path" && $(< "$TEST_ROOT/offered") == "$path" ]]
+
+# A builder that starts builds from inside its own (see
+# floating-scratch.nix). A derivation of its name is refused there. That
+# fails one goal: the line of `step`, from the request that was refused
+# the other derivation, comes before the line written after that request.
+# What the builder copied from `step`, the path it was told as text, now
+# reads as its own output path.
+cp floating-scratch.nix "$config_nix" "$sync"
+outPath=$(build --keep-going --arg variants '[ "o" ]' --argstr nixBinDir "$(dirname "$(type -p nix)")")
+grepQuiet "is being built from inside a build with the same name and output 'out'" "$sync/refused"
+fromBuilder
+[[ $variant == o && $told == "$path" ]]
+fromBuilder
+[[ $variant == "$path" && $told != "$path" ]]
+fromBuilder
+[[ $variant == request-1 ]]
+[[ $(< "$realStore/$(basename "$outPath")/rpath") == "$outPath" ]]
