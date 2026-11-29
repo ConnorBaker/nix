@@ -1,10 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <latch>
 #include <optional>
+#include <set>
 #include <span>
 #include <thread>
-#include <vector>
 
 #include "nix/store/build-result.hh"
 #include "nix/store/dummy-store-impl.hh"
@@ -196,21 +197,19 @@ TEST_F(LockFileTest, enclosingLocksArePerThread)
 /**
  * `Store::addMultipleToStore` runs its per-path function on the threads of
  * a pool, the caller's among them. A thread of the pool has no enclosing
- * locks, so the function must bring the caller's.
+ * locks, so the function must bring the caller's to where it adds a path.
  *
- * For a path that is already valid the function is preceded by one
- * progress report and makes a second one from inside itself. At the first
- * the calling thread's own enclosing locks are taken away, so what the
- * second sees is what the function brought. One path, one thread: nothing
- * here can wait.
+ * A path that is valid gets one progress report before the function. At
+ * that report the calling thread's own enclosing locks are taken away and
+ * the path is made not valid again. So the function adds it, and what the
+ * source of that add sees when it is read is what the function brought.
+ * One path, one thread: nothing here can wait.
  */
 TEST(EnclosingLocks, broughtByThePerPathFunction)
 {
-    struct ProgressLogger : Logger
+    struct AtFirstProgress : Logger
     {
-        std::filesystem::path p = "/enclosing-locks-test/p";
-        std::optional<EnclosingLocksScope> none;
-        std::vector<bool> sawHolder;
+        std::function<void()> first;
 
         void log(Verbosity, std::string_view) noexcept override {}
 
@@ -218,12 +217,10 @@ TEST(EnclosingLocks, broughtByThePerPathFunction)
 
         void result(ActivityId, ResultType type, std::span<const Field>) noexcept override
         {
-            if (type != resProgress)
+            if (type != resProgress || !first)
                 return;
-            if (!none)
-                none.emplace(nullptr);
-            else
-                sawHolder.push_back(enclosingLockHolder(p) != nullptr);
+            first();
+            first = nullptr;
         }
     } progress;
 
@@ -234,18 +231,32 @@ TEST(EnclosingLocks, broughtByThePerPathFunction)
 
     StringSource dump{std::string_view("contents")};
     auto path = store->addToStoreFromDump(dump, "object", FileSerialisationMethod::Flat);
+    StringSink nar;
+    store->narFromPath(path, nar);
+    StringSource again{nar.s};
 
+    std::filesystem::path p = "/enclosing-locks-test/p";
+    std::set<bool> sawHolder;
     Store::PathsSource paths;
-    paths.emplace_back(*store->queryPathInfo(path), std::make_unique<StringSource>(std::string_view("")));
+    paths.emplace_back(*store->queryPathInfo(path), std::make_unique<LambdaSource>([&](char * data, size_t len) {
+        sawHolder.insert(enclosingLockHolder(p) != nullptr);
+        return again.read(data, len);
+    }));
 
-    {
-        EnclosingLocksScope scope(enclosing(progress.p));
-        Activity act(progress, lvlDebug, actUnknown);
-        store->addMultipleToStore(std::move(paths), act, NoRepair, NoCheckSigs);
-        progress.none.reset();
-    }
+    /* In this order each scope ends inside the one before it, also when the add throws. */
+    EnclosingLocksScope scope(enclosing(p));
+    std::optional<EnclosingLocksScope> none;
+    progress.first = [&] {
+        none.emplace(nullptr);
+        store->contents.erase(path);
+        store->clearPathInfoCache();
+    };
 
-    ASSERT_EQ(progress.sawHolder, std::vector<bool>{true});
+    Activity act(progress, lvlDebug, actUnknown);
+    store->addMultipleToStore(std::move(paths), act, NoRepair, NoCheckSigs);
+
+    /* At every read, and it was read. */
+    ASSERT_EQ(sawHolder, std::set<bool>{true});
 }
 
 } // namespace nix
