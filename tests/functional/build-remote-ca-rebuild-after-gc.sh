@@ -16,7 +16,10 @@ expr='with import ./config.nix; let
   ca = name: out: derivation { inherit name system; builder = '"$busybox"'; __contentAddressed = true;
     outputHashMode = "recursive"; outputHashAlgo = "sha256"; outputs = [ "bin" "out" ];
     args = [ "sh" "-c" "read -r r < /proc/sys/kernel/random/uuid; echo $r > $bin; echo ${out} > $out" ]; };
-in { x = ca "remote-x" "$r"; y = ca "remote-y" "y"; }'
+in { x = ca "remote-x" "$r"; y = ca "remote-y" "y";
+  z = derivation { name = "remote-z"; inherit system; builder = '"$busybox"'; __contentAddressed = true;
+    outputHashMode = "recursive"; outputHashAlgo = "sha256";
+    args = [ "sh" "-c" "read -r r < /proc/sys/kernel/random/uuid; echo $r > $out" ]; }; }'
 build() {
     nix build -L --no-link --print-out-paths --impure --expr "$expr" --max-jobs 0 --store "$store" \
         --builders "${proto-ssh-ng://localhost?remote-program=$prog&}remote-store=$builder%3Fsystem-features=ca-derivations - - 1 1 ca-derivations" "$@"
@@ -86,6 +89,18 @@ build 'y^*'
 drvOf y; bin1=$(traced bin)
 nix store delete --store "$store" "$bin1"; nix store build-trace delete --store "$store" "$drv^bin"
 build 'y^bin' 2> "$TEST_ROOT/log" && fail "y^bin taken"; grepQuiet "did not say that it built them together" "$TEST_ROOT/log"
+
+# A builder that built z, of one output, again for another client after it and the client lost that
+# output, finds z valid and does not say that a build answers for all outputs: the client's trace
+# of z names no valid path any more, so nothing there could be mixed with the builder's, which
+# replaces it.
+store=$TEST_ROOT/stale/client builder=$TEST_ROOT/stale/builder prog=nix-daemon
+build 'z^*'
+drvOf z; out1=$(traced out)
+nix store delete --store "$store" "$out1"; nix store delete --store "$builder" "$out1"
+store=$TEST_ROOT/stale/other; build 'z^*'
+store=$TEST_ROOT/stale/client; out2=$(build 'z^out')
+[[ $out2 != "$out1" && $(traced out) == "$out2" ]]
 
 # A binary cache as the client's store takes traces one at a time, so as if mixed: it refuses a
 # new builder's build of y for the bin whose trace and narinfo it lost, for out's trace there.

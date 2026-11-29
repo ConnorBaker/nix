@@ -44,6 +44,17 @@ cmd=$(grep -o "nix store build-trace delete [^;]*" "$TEST_ROOT/bt-log")
 eval "$cmd"
 expect 1 nix store build-trace info "$multiOutput"^lib
 
+# Once no traced output is valid here, nothing is left that a trace alone could be mixed with: it
+# replaces the stale traces. Those of the outputs it does not name go too: their outputs could be
+# fetched again and would then stand beside it, of another build.
+nix-build ./nondeterministic-ns.nix -A multiOut --no-out-link
+nix-store --delete "$(traced "$multiOutput" out)" "$(traced "$multiOutput" lib)" "$(traced "$multiOutput" dev)"
+nix copy --no-check-sigs --from "file://$TEST_ROOT/bt-cache" -f ./nondeterministic-ns.nix 'multiOut^out'
+[[ -e $(traced "$multiOutput" out) ]]
+expect 1 nix store build-trace info "$multiOutput"^lib
+expect 1 nix store build-trace info "$multiOutput"^dev
+nix store build-trace delete "$multiOutput"^out
+
 # Multi-output first
 nix-build ./nondeterministic-ns.nix -A multiOut --no-out-link
 multiOutPath=$(nix store build-trace info "$multiOutput"^out --json | jq -r '.[] | .opaquePath | select(.)')

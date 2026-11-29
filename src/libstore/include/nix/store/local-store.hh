@@ -495,6 +495,15 @@ public:
 
 protected:
 
+    /**
+     * Whether `registerBuildTraces` drops the recorded build traces of a
+     * derivation none of which names a path that is valid in this store.
+     */
+    virtual bool canDropStaleBuildTraces()
+    {
+        return true;
+    }
+
     void verifyPath(
         const StorePath & path,
         fun<bool(const StorePath &)> existsInStoreDir,

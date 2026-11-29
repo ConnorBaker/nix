@@ -694,6 +694,21 @@ void LocalStore::registerBuildTraces(const StorePath & drvPath, const SingleDrvO
         auto state(_state->lock());
         SQLiteTxn txn(state->db);
         auto traced = [&] { return state->stmts->QueryRealisedOutputNames.use().apply(drvPath.to_string()); };
+        /* Recorded traces none of which names a path that is valid here are stale: no output is left
+           that one of another build could be mixed with. Unless a whole build replaces them anyway,
+           drop them all, also those of outputs not registered now (their paths could be fetched
+           again), and go on as if none were recorded. Validity is read from the database, in this
+           transaction; the names are read before any trace is deleted. */
+        if (from != TracesOf::WholeBuild && canDropStaleBuildTraces()) {
+            StringSet held;
+            for (auto use(traced()); use.next();)
+                held.insert(use.getStr(0));
+            if (std::ranges::none_of(held, [&](auto & name) {
+                    return isValidPath_(*state, queryRealisation_(*state, {drvPath, name})->outPath);
+                }))
+                for (auto & name : held)
+                    state->stmts->DeleteRealisedOutputByName.use().apply(drvPath.to_string()).apply(name).exec();
+        }
         bool anyTraced = from == TracesOf::MaybeMixed && traced().next();
         for (auto & [outputName, info] : outputs) {
             auto oldR = queryRealisation_(*state, {drvPath, outputName});
