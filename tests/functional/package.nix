@@ -10,6 +10,7 @@
   jq,
   git,
   mercurial,
+  patchelf,
   unixtools,
   util-linux,
 
@@ -70,6 +71,8 @@ mkMesonDerivation (
       # For `script` command (ensuring a TTY)
       # TODO use `unixtools` to be precise over which executables instead?
       util-linux
+      # For the tests that read nix's dynamic loader.
+      patchelf
     ];
 
     buildInputs = [

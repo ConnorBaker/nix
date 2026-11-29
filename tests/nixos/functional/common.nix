@@ -32,6 +32,7 @@
               pkgs.ninja
               pkgs.jq
               pkgs.git
+              pkgs.patchelf
 
               # Want to avoid `/run/current-system/sw/bin/bash` because we
               # want a store path. Likewise for coreutils.
