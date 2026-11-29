@@ -2,6 +2,7 @@
 #include "nix/util/file-system-at.hh"
 #include "nix/util/signals.hh"
 #include "nix/util/system-error.hh"
+#include "nix/util/util.hh"
 
 #include <cerrno>
 #include <cstdlib>
@@ -137,6 +138,20 @@ void PathLocks::unlock()
     for (auto & i : fds) {
         if (deletePaths)
             deleteLockFile(i.second, i.first);
+
+        /* Closing the descriptor releases the lock only once every copy
+           of the descriptor is closed, and a child process that another
+           thread has forked has a copy until it closes it or execs. So
+           release the lock explicitly: it is then free when we return.
+           This comes after `deleteLockFile()`, so that whoever gets the
+           lock on a deleted file finds the token in it. If releasing
+           fails, closing is all we can do, as before: `unlock()` runs
+           in the destructor, and nothing here may keep it from closing. */
+        try {
+            lockFile(i.first, ltNone, false);
+        } catch (...) {
+            ignoreExceptionInDestructor();
+        }
 
         if (close(i.first) == -1)
             printError("error (ignored): cannot close lock file on %1%", PathFmt(i.second));
