@@ -1370,6 +1370,10 @@ void ChrootLinuxDerivationBuilder::killSandbox(bool getStats)
 
 void ChrootLinuxDerivationBuilder::addDependencyImpl(const StorePath & path)
 {
+    /* The build's own outputs are not put into its sandbox: the builder writes them there itself. */
+    if (std::ranges::any_of(scratchOutputs, [&](auto & output) { return output.second == path; }))
+        return;
+
     auto [source, targetRelPath] = ChrootDerivationBuilder::addDependencyPrep(path);
     assert(targetRelPath.is_relative()); /* The path is relative to the chroot. */
 

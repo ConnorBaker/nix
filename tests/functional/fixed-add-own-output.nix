@@ -2,13 +2,15 @@ with import ./config.nix;
 
 # A fixed-output derivation whose builder adds its own output to the store
 # through the build's store socket, `par` times at once. `add` picks the client
-# operation.
+# operation. With `mkdir` the builder also makes $out itself, "before" the adds
+# or "after" them.
 {
   feature,
   add,
   files,
   par,
   hash,
+  mkdir ? "",
 }:
 
 mkDerivation {
@@ -20,6 +22,8 @@ mkDerivation {
     mkdir own-output
     printf %s "${feature} ${add}" > own-output/salt
     for ((i = 0; i < ${toString files}; i++)); do echo $i > own-output/$i; done
+    makeOut() { mkdir "$out"; cp own-output/* "$out"; }
+    ${if mkdir == "before" then "makeOut" else ""}
     pids=()
     for ((i = 0; i < ${toString par}; i++)); do
       ${
@@ -33,6 +37,7 @@ mkDerivation {
       pids+=($!)
     done
     for pid in "''${pids[@]}"; do wait $pid; done
+    ${if mkdir == "after" then "makeOut" else ""}
     ${
       if feature == "builder-rpc-v0" then
         ''nix store submit-output "$(< p0)" out''
