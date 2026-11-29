@@ -102,6 +102,18 @@ store=$TEST_ROOT/stale/other; build 'z^*'
 store=$TEST_ROOT/stale/client; out2=$(build 'z^out')
 [[ $out2 != "$out1" && $(traced out) == "$out2" ]]
 
+# The known limit of that: the same with y, whose out the builder reproduces. The hook copies both
+# outputs before it registers their traces, so the client's trace of out names a valid path again
+# when validity is read: nothing is dropped, and the builder's bin is refused for the client's
+# trace of bin. A change that lifts the limit has to change this case.
+store=$TEST_ROOT/limit/client builder=$TEST_ROOT/limit/builder prog=nix-daemon
+build 'y^*'
+drvOf y; bin1=$(traced bin) out1=$(traced out)
+nix store delete --store "$store" "$bin1" "$out1"; nix store delete --store "$builder" "$bin1" "$out1"
+store=$TEST_ROOT/limit/other; build 'y^*'
+store=$TEST_ROOT/limit/client
+build 'y^*' 2> "$TEST_ROOT/log" && fail "y taken"; grepQuiet "differs from the build traces recorded here" "$TEST_ROOT/log"
+
 # A binary cache as the client's store takes traces one at a time, so as if mixed: it refuses a
 # new builder's build of y for the bin whose trace and narinfo it lost, for out's trace there.
 store=file://$TEST_ROOT/bc builder=$TEST_ROOT/bc-builder proto='ssh-ng://localhost?'

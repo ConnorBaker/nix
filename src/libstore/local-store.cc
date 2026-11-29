@@ -120,6 +120,8 @@ struct LocalStore::State::Stmts
     SQLiteStmt QueryDerivationOutputs;
     SQLiteStmt QueryRealisedOutput;
     SQLiteStmt QueryRealisedOutputNames;
+    SQLiteStmt QueryValidRealisedOutput;
+    SQLiteStmt DeleteRealisedOutputs;
     SQLiteStmt QueryPathFromHashPart;
     SQLiteStmt QueryValidPaths;
 };
@@ -412,6 +414,9 @@ LocalStore::LocalStore(ref<const Config> config)
             )");
         state->stmts->QueryRealisedOutputNames.create(
             state->db, "select outputName from BuildTraceV3 where drvPath = ?;");
+        state->stmts->QueryValidRealisedOutput.create(
+            state->db, "select 1 from BuildTraceV3 join ValidPaths on outputPath = path where drvPath = ? limit 1;");
+        state->stmts->DeleteRealisedOutputs.create(state->db, "delete from BuildTraceV3 where drvPath = ?;");
     }
 }
 
@@ -698,17 +703,10 @@ void LocalStore::registerBuildTraces(const StorePath & drvPath, const SingleDrvO
            that one of another build could be mixed with. Unless a whole build replaces them anyway,
            drop them all, also those of outputs not registered now (their paths could be fetched
            again), and go on as if none were recorded. Validity is read from the database, in this
-           transaction; the names are read before any trace is deleted. */
-        if (from != TracesOf::WholeBuild && canDropStaleBuildTraces()) {
-            StringSet held;
-            for (auto use(traced()); use.next();)
-                held.insert(use.getStr(0));
-            if (std::ranges::none_of(held, [&](auto & name) {
-                    return isValidPath_(*state, queryRealisation_(*state, {drvPath, name})->outPath);
-                }))
-                for (auto & name : held)
-                    state->stmts->DeleteRealisedOutputByName.use().apply(drvPath.to_string()).apply(name).exec();
-        }
+           transaction. */
+        if (from != TracesOf::WholeBuild && canDropStaleBuildTraces()
+            && !state->stmts->QueryValidRealisedOutput.use().apply(drvPath.to_string()).next())
+            state->stmts->DeleteRealisedOutputs.use().apply(drvPath.to_string()).exec();
         bool anyTraced = from == TracesOf::MaybeMixed && traced().next();
         for (auto & [outputName, info] : outputs) {
             auto oldR = queryRealisation_(*state, {drvPath, outputName});
