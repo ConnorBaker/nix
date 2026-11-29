@@ -3,22 +3,17 @@
 source common.sh
 
 # A fixed-output derivation whose builder adds its own output to the store,
-# built in a sandbox. What the add made valid is not put where the builder
-# writes its output.
+# built in a sandbox. What the add made valid is the build's output; it is not
+# put where the builder writes its output.
 
 requireSandboxSupport
 
-TODO_NixOS
-
 requireDaemonNewerThan "2.37.0pre20261129"
 
-enableFeatures 'recursive-nix dynamic-derivations ca-derivations'
-restartDaemon
-
-NIX_BIN_DIR=$(dirname "$(type -p nix)")
-export NIX_BIN_DIR
-
 sandbox=(--option sandbox true --option sandbox-build-dir /build-non-standard --option extra-sandbox-paths /nix/store)
+
+# The builds of fixed-add-own-output.sh, with the sandbox.
+source ./fixed-add-own-output.sh "${sandbox[@]}"
 
 # The output is one flat file.
 # usage: ownFile <status of the build> <arguments of the fixture>...
@@ -29,9 +24,11 @@ ownFile() {
     args=(--file ./fixed-add-own-file.nix --argstr salt "own file $*"
           --argstr hash "$(nix hash file "$TEST_ROOT/own-file")" "$@")
     out=$(nix eval --raw "${args[@]}" outPath)
-    expect "$status" nix build -L --no-link "${sandbox[@]}" "${args[@]}"
+    expect "$status" nix build -L --no-link --post-build-hook "$PWD/build-hook-list-paths.sh" "${sandbox[@]}" "${args[@]}"
     nix-store --verify-path "$out"
 }
+ownFile 0
+grepQuiet "$out" "$HOOK_DEST"
 # The builder fails after its add: the path keeps its bytes.
 ownFile 1 --arg fail true
 
