@@ -70,6 +70,11 @@ Merged `master` commit: `db565067731f12222be32699b46450c43d104cf6`
 | 46 | `nix-fix/floating-scratch-path` | `f82b2e182b9b0b979d0e2106cf492bba206ac4c9` | While a floating content-addressed derivation is built, its builder is told a provisional path for each output. That path is now the same for a first build, a rebuild and `--check`: a rebuild was told the path the output had been given before, or one derived from it, so an output that keeps its own path in a form that cannot be rewritten (an ELF build ID, for example) came out different. Where the build writes under a root of its own, as a sandboxed build on Linux or FreeBSD does and as an external builder's build now does (except for a Darwin system), the path depends only on the store directory, the derivation's name and the output's name, so it no longer changes with the inputs; a build started through recursive Nix from inside a build of the same name and output would be told the same path, and fails with "is being built from inside a build with the same name and output". Without a sandbox and on macOS the path still depends on the derivation, and is removed before a build and after a build that succeeded, so the files of a failed attempt no longer end up in the next one's output. An impure derivation is told a random path at every build, as before. An external builder's `build.json` has a new field `hostOutputs`, the place where each output must be left, and is of version 2 when that is not where `outputs` says (see the Known-state entry on merge 46 and Tribuchet). Outputs that keep their provisional path in a form that cannot be rewritten change once. Release note `floating-scratch-path.md`. Twenty-three commits, made on this branch at 78e3105524 (rows 1 to 33) |  |  |
 | 47 | `nix-fix/build-inside-own-build` | `4801dac0f2014c956e3223167f83d50d932fe2b7` | A builder with recursive Nix can ask its store connection for work that needs an output lock held by the build that runs it, or by a build that one runs inside: a build of its own derivation or of something that depends on it, the registration of a floating output, a substitution, a copy from an evaluation store, a direct add. The holder keeps the lock until that work is done, so the work never ended. Such work now fails at once and names the lock and the build that holds it: the building goal ends with "cannot build …: it needs the lock on …, which is held by the build of …, and this request was made from inside that build", and a request for locks that may wait throws "cannot wait for the lock on …: it is held by the build of …" before the first of them is taken. A request that does not wait is never refused, no lock is skipped, and a wait for any other lock, a sibling's included, waits as before; there is no timeout and no setting. A builder that adds its own output is still let through, by merge 32 (see the resolutions). Test `recursive-enclosing-lock.sh`, unit tests in `src/libstore-tests/pathlocks.cc` and `worker-substitution.cc`. Three commits, the last two of tests only. On upstream `master` 6fa1defb4d |  |  |
 | 48 | `nix-fix/floating-scratch-path` | `4a26c1b3cdc3a15215f9dafc2cc8d55ac6f0e7cf` | The branch's next commit (its parent is f82b2e182b, merged as row 46), test only. The external builder program of `external-builders-floating.sh` gives a builder the test's `NIX_CONF_DIR` besides the build document's environment, so that a `nix` that a builder starts (the rows about builds from inside a build) no longer reads the configuration of the machine the test runs on, where a file that names a missing plugin, another store or `restrict-eval` failed those rows; the test's last build fails unless its builder has it. And that script and `linux-sandbox-floating.sh` set `errtrace`, so that the harness names a command that fails inside one of their own functions (the check for a builder's missing line, a build that fails in a row that calls `build` by itself), where such a test ended without the "test failed at" lines |  |  |
+| 49 | `nix-fix/build-registers-record-one-commit-2` | `de68ec94a418b2342724a0abe3db448b03f23456` | A derivation whose builder is the string `record-only` has no builder: the derivation goal refuses to build one at the point where it would turn from build trace entries and substitutes to building (before the inputs are built, and before a lock, the build hook, an external builder or a child), whatever its system; an entry that the store holds or that a substituter offers answers the request as before. And a build that uses recursive Nix may register the build trace entry of such a derivation through its socket, where the derivation's system is `record-only` as well, it has no input derivations and one output, floating content-addressed, and the path is valid, is not a derivation by its name, is known to the build with its closure, and passes what a builder's output of that derivation passes; the entry is stored without signatures. Before, the restricted store refused every registration. Builds of one store can leave state for each other this way: that is the purpose, and it is acceptable only where the builds of one store are trusted alike |  |  |
+| 50 | `nix-fix/unlock-before-close` | `7b916b78c085a7cc646fa1e7183f04f7bd433405` | `PathLocks::unlock()` releases a lock before it closes the lock's descriptor, and after the lock file is deleted where it is deleted. Closing alone gives an flock up only once every copy of the descriptor is closed, and a child process that another thread has forked has a copy until it closes it or execs: a lock that its owner had released could still be held for a while, and a non-blocking take of it failed. Where several threads build in one process (recursive Nix), a goal that had dropped its output locks after the build hook declined could fail to take them again and then waited a `build-poll-interval`, showing "waiting for lock on". Windows is unchanged |  |  |
+| 51 | `nix-fix/stale-build-traces` | `f0af9aa8852a3e68ecb7b40732fa15adc100d994` | `LocalStore::registerBuildTraces()` first drops all the recorded build traces of a derivation when none of them names a path that is valid in the store, and then applies the rule it had. Before, a store that had lost every output of a derivation that does not build reproducibly refused another build's trace (one that arrives alone, or a remote builder's result that does not say that one build answers for all outputs) until someone deleted the recorded traces by hand. The question is one statement and the drop one delete by derivation; no output name is read back. Not lifted: where the other build reproduces one of the outputs that a stale trace names, the routes that bring a build's outputs before its traces (the build hook, a copy of all outputs) are still refused |  |  |
+| 52 | `nix-fix/ldso-self-exe` | `535c46d34e8e37652fd7aaa4fd683dbaa54c2dad` | The branch's next two commits (their parent is 7aac5e3f3c, merged as row 1), tests only. `through-loader.sh` asks `patchelf --print-interpreter` for nix's dynamic loader. It took the name from the program's first 4096 bytes with a pattern that nothing ends on its left side; in one build of nix for x86_64-linux the build ID note before the name ended in the bytes `/u`, the pattern gave a file that does not exist, and the test failed. On Linux only patchelf's status 1, no interpreter, means a static nix, and the test skips as before; every other failure fails it. The functional tests' package lists patchelf among its native build inputs on Linux, and the runner of the NixOS VM tests has it in its PATH |  |  |
+| 53 | `nix-fix/fork-safety` | `9d1fed494bc1fc7fb86264abfd976e3c8f195505` | The branch's next two commits (their parent is 48c26b6fbf, merged as row 37), tests only: the same change for `build-child.sh` and `suites/plugins/builtin-builder.sh`, which took the loader's name with the same pattern and failed with it in the same build. For a static nix the first skips and the second leaves its loader case out, as before. Behind a daemon of the daemon compatibility runs both skip before that line; in the NixOS VM tests `build-child.sh` runs for root and for a trusted user, where it needs the patchelf that merge 52 puts on the runner's PATH (see this merge's resolution entry) |  |  |
 
 Resolutions, each described in its merge commit's message:
 - merge 5 (replace-valid-path): no conflict that git flags, but h1-build-traces
@@ -515,8 +520,9 @@ Resolutions, each described in its merge commit's message:
   On this tree, with the program's new line taken out, the test
   fails at its last check, and the harness names the function's line
   and the row's (measured when the merge was made).
-  Not run by anyone: `linux-sandbox-floating.sh` with its new line
-  where it does not skip (a package build runs it), and a host whose
+  `linux-sandbox-floating.sh` with its new line ran where it does
+  not skip in the gate of 68c30509d6 and passed in the three package
+  checks (see that gate's entry). Not run by anyone: a host whose
   real file is hostile. The commit's message says that a package
   build has no host configuration file; no gate's log has a line
   about that. Nix's sandbox makes `/etc` with `passwd`, `group` and
@@ -525,6 +531,68 @@ Resolutions, each described in its merge commit's message:
   The harness is not changed: in every other test a command that
   fails inside a function of the test's own still ends the test
   without the "test failed at" lines.
+- merge 49 (build-registers-record-one-commit-2): no conflict.
+  Nothing on this branch has changed any of the commit's seven files
+  since f6dd2170be, the commit's parent, so after this merge all
+  seven are the commit's, byte for byte. Its unit tests are in
+  `src/libstore-tests/local-store.cc`, and merge 47's and merge 50's
+  are in `src/libstore-tests/pathlocks.cc`: one program holds them
+  all on this tree, and in a development build on aarch64 its 889
+  tests pass, the six and the five new ones among them.
+  `ca/record-only.sh` passes there in one run with
+  `recursive-enclosing-lock.sh`, by itself and behind a daemon of
+  the same build (all measured when the merges were made).
+- merge 50 (unlock-before-close): no conflict. Merge 47 changed both
+  of the commit's files as well, `src/libstore/unix/pathlocks.cc`
+  and `src/libstore-tests/pathlocks.cc`; git merged both by itself,
+  and the two merged files are, byte for byte, those of the trial
+  merge that the commit's author made against 68c30509d6. The
+  commit's lines are in `unlock()`; merge 47's refusal is in
+  `lockPaths()`.
+- merge 51 (stale-build-traces): no conflict. Nothing on this branch
+  has changed any of the branch's five files since f6dd2170be, the
+  parent of its two commits, so after this merge all five are the
+  branch's, byte for byte. It meets merge 49 where a build registers
+  an entry that differs from the recorded one: the store refuses it
+  while the recorded entry's path is valid (`ca/record-only.sh`
+  holds that), and by this merge's rule takes it once no recorded
+  entry of the derivation names a valid path. The fourth
+  integration-only commit holds that second half: see the paragraph
+  on those commits. Of the branch's two tests,
+  `ca/build-trace-delete.sh` passes
+  on this tree in a development build;
+  `build-remote-ca-rebuild-after-gc.sh` needs the sandbox and skips
+  on the host these merges were made on (measured).
+- merge 52 (ldso-self-exe, the branch's next two commits): no
+  conflict. `tests/functional/package.nix` was changed on both
+  sides, and git merged it by itself: the merge's lines in it are
+  the branch's three. The other two files are the branch's, byte for
+  byte. `through-loader.sh` needs the sandbox and skips in a
+  development build on the host these merges were made on
+  (measured): its runs are a package build's.
+- merge 53 (fork-safety, the branch's next two commits): no
+  conflict. The branch's change to `tests/functional/package.nix` is
+  the one that merge 52 brought, line for line: git merged the file
+  by itself, and this merge changes nothing in it. The two test
+  scripts are the branch's, byte for byte. In a development build
+  `suites/plugins/builtin-builder.sh` passes; `build-child.sh` needs
+  unprivileged user namespaces and skips on the host these merges
+  were made on (measured).
+  This merge needs merge 52. In the NixOS VM tests `build-child.sh`
+  runs for root and for a trusted user, and there it now asks
+  patchelf: `meson test` gives every functional test an empty
+  `NIX_REMOTE`, over the `daemon` that the VM tests' runner exports,
+  so `needLocalStore` does not skip on NixOS, and the test's own
+  check skips only a user whom the store does not trust (read; in
+  the gate of 68c30509d6 the test passed in the root and the
+  trusted-user VM tests and skipped in the other three). The
+  runner's PATH has patchelf only through merge 52's line in
+  `tests/nixos/functional/common.nix`; the branch of this row does
+  not have that line and by itself would fail the test in those two
+  VM tests (derived, not run). The branch's commit messages, and
+  this merge's own, say that against a daemon the test skips before
+  the line: that holds for the daemon compatibility runs, where the
+  harness sets `NIX_REMOTE` itself, and not for those two VM tests.
 
 Rows marked PENDING REVIEW or PENDING RE-REVIEW are merged for the gate;
 their reviews are not yet done, and this candidate is not pushed until
@@ -563,9 +631,18 @@ upstream in d21034932d; dropped by decision), `nix-fix/empty-flat-fork`
 The `integ/*` branches hold this fork's own commits that are not (yet) a
 `nix-fix/*` branch of their own.
 
-Integration-only commits (adaptations that belong to no source branch): three. One line of merge 43, the name of
+Integration-only commits (adaptations that belong to no source branch): four. One line of merge 43, the name of
 the lookup cache's database, is this branch's own as well: see that merge's resolution entry. So is one line of merge 47, an
 argument at the second call of `buildLocally`: see that merge's resolution entry.
+The fourth, after merge 53, is "libstore-tests: a build's entry over one whose path is not in the store": a case of
+merge 49's unit tests for what merges 49 and 51 do together. A build's entry for a record-only derivation is taken by
+the store as any entry that a client hands in, so one that differs from the recorded entry is refused (the store's
+rule, from merge 4); since merge 51 the recorded entries are dropped first when none of them names a valid path. The
+test records an entry for a path that is never added to the store, so nothing is deleted to get there; a build then
+registers another path for the same output, which is taken, and a third, which is refused. It needs both merges, so it
+can be a commit of neither branch. With merge 51's drop taken out the second registration is refused, and with the
+store's refusal of a differing lone entry taken out the third is taken; each fails the test at its own expectations
+(both measured).
 The third, after the merge of `master` db56506773, is "tests/functional/recursive-enclosing-lock: a build that an
 external builder declined": a case of merge 47's test in which a derivation that asks for itself is declined by an
 external builder program and then built by Nix itself. It needs merge 15 (the retry after a decline) and merge 47, and
@@ -697,6 +774,25 @@ this file and `maintainers/integration-status.sh`.
   merge 42's assertion in it. The gate says nothing about the order
   of deployment (see merge 46 and Tribuchet below): the farm's own
   Nix ran its builds, and this branch's Nix ran only inside tests.
+  aarch64-linux was not run.
+- The gate of 68c30509d6, this branch with merges 47 and 48, the
+  merge of `master` db56506773 and the third integration-only commit
+  (the same 142 targets): all 142 succeeded. In the package checks,
+  the static one included, `linux-sandbox-floating.sh` passed with
+  merge 48's line in it, not skipped, and
+  `recursive-enclosing-lock.sh` passed, with its case of a declined
+  build. The latter also passed behind this build's own daemon in
+  the daemon compatibility runs; against the daemon of Nixpkgs'
+  release it skips by its guard, and it skips in the VM functional
+  tests. The `local-overlay-store` suite ran in every build, but for
+  `stale-file-handle.sh`, which skips there, and skipped whole in
+  the VM functional tests. The components of this branch's own
+  packaging were built without `-Db_lto=true`, as the entry on the
+  merge of `master` says. One of the other projects builds this
+  source through a packaging that still sets the flag, so its checks
+  ran this Nix with it; another's profile-guided package lost
+  meson's option and keeps `-flto` in compiler and linker flags of
+  its own (both read from the gate's planned derivations).
   aarch64-linux was not run.
 
 - Tests without a time limit of their own. Since merge 37
@@ -898,8 +994,10 @@ this file and `maintainers/integration-status.sh`.
   `integration-status.sh` compares only the newer merge with the branch's
   tips and reports a tip still at 4cf9353cae as OLDER. Rows 24, 28 and
   45 (`nix-fix/release-evaluator`, three commits one after the other),
-  rows 3 and 29 (`nix-fix/builddrv-repair`) and rows 46 and 48
-  (`nix-fix/floating-scratch-path`) are of the same kind.
+  rows 3 and 29 (`nix-fix/builddrv-repair`), rows 46 and 48
+  (`nix-fix/floating-scratch-path`), rows 1 and 52
+  (`nix-fix/ldso-self-exe`) and rows 2, 37 and 53
+  (`nix-fix/fork-safety`) are of the same kind.
 - Rows 9 and 33 are two revisions of one change under two branch names:
   `nix-fix/u98-storepath` stays at 20102598eb, and
   `eval-store-copy-from-build-store` (2e385bdf57), a rewrite of that
@@ -908,13 +1006,14 @@ this file and `maintainers/integration-status.sh`.
   own lines are that head's. `integration-status.sh` knows a branch by
   its name, so it checks the two rows separately, each against its own
   branch's tips, and does not report row 9 as superseded as it does rows
-  2, 3, 24, 26, 28, 36, 38, 39 and 46; it would report
+  1, 2, 3, 24, 26, 28, 36, 37, 38, 39 and 46; it would report
   `nix-fix/u98-storepath` only if that branch moved.
 - Every merged branch exists in this fork, and this branch merges its tip:
   the branches are what integration is made of, and each is the source of
-  its upstream PR. When this was written the branch of row 47 was not
-  in this fork yet, and the branch of row 48 was there without that
-  row's commit (at row 46's); they are pushed with this branch. Row
+  its upstream PR. When this was written the branches of rows 49, 50
+  and 51 were not in this fork yet, and the branches of rows 52 and
+  53 were there without those rows' commits (at row 1's and at row
+  37's); they are pushed with this branch. Row
   46's branch was
   made on this branch, not on upstream `master`: as it is, it holds
   rows 1 to 33 too.
