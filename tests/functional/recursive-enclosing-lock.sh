@@ -13,7 +13,7 @@ TODO_NixOS # can't enable a sandbox feature easily
 
 requireDaemonNewerThan "2.37.0pre20261128"
 
-enableFeatures 'recursive-nix ca-derivations'
+enableFeatures 'recursive-nix ca-derivations external-builders'
 restartDaemon
 
 sync=$TEST_ROOT/sync
@@ -75,6 +75,24 @@ for kind in input floating; do
     grepQuiet -F "cannot build '$drv': it needs the lock on '$lock', which is held by the build of '$drv'" \
         "$sync/self-$kind.err"
 done
+
+# The same for a build that an external builder declined, so that Nix builds
+# it itself: the builder that Nix then starts runs inside the same locks.
+declines=$TEST_ROOT/declines.sh
+cat > "$declines" <<EOF
+#! $SHELL -e
+echo > $sync/declined
+printf "\2\n"
+exit 222
+EOF
+chmod +x "$declines"
+drv=$(drvOf --argstr kind declined -A self)
+lock=$(nix-store --query --outputs "$drv")
+build self-declined "$lock" --argstr kind declined -A self \
+    --external-builders "[{\"systems\": [\"$system\"], \"args\": [], \"program\": \"$declines\"}]"
+[[ -e $sync/declined && $(< "$sync/self-declined.rc") != 0 ]]
+grepQuiet -F "cannot build '$drv': it needs the lock on '$lock', which is held by the build of '$drv'" \
+    "$sync/self-declined.err"
 
 # A build asks for something that depends on it. The requester is only told
 # that a dependency failed; the reason is in the log of the outer build.
