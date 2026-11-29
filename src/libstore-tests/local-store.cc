@@ -539,4 +539,26 @@ TEST_F(RecordOnlyTest, buildDerivationNeverBuilds)
     EXPECT_THAT(stripANSIEscapes(failure->msg()), HasSubstr("its builder is 'record-only'"));
 }
 
+/* An entry whose path is not in the store is stale: a build's entry
+   that differs from it replaces it. Once the recorded path is valid, a
+   differing entry is refused, as any client's is. */
+TEST_F(RecordOnlyTest, registeredOverAnEntryWhosePathIsNotHere)
+{
+    auto k = key(floating);
+    /* The entry arrives and its path never does. */
+    store->registerDrvOutput(Realisation{{.outPath = path}, DrvOutput{k, "out"}}, NoCheckSigs);
+    auto here = object("here");
+    auto other = object("other");
+    build.seen = {here, other};
+
+    EXPECT_EQ(refusal(k, here), "");
+    auto held = store->queryRealisation(DrvOutput{k, "out"});
+    EXPECT_TRUE(held && held->outPath == here);
+
+    /* Nothing is registered in between. */
+    EXPECT_THAT(refusal(k, other), HasSubstr("differs from the build traces recorded here"));
+    held = store->queryRealisation(DrvOutput{k, "out"});
+    EXPECT_TRUE(held && held->outPath == here);
+}
+
 } // namespace nix
