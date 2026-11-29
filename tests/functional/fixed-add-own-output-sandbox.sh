@@ -11,7 +11,11 @@ requireSandboxSupport
 
 requireDaemonNewerThan "2.37.0pre20261129"
 
-sandbox=(--option sandbox true --option sandbox-build-dir /build-non-standard --option extra-sandbox-paths /nix/store)
+# The builders run the Nix under test, which need not be in /nix/store: the
+# directory above its programs is put into the sandbox as well, as
+# nested-sandboxing/command.sh does.
+sandbox=(--option sandbox true --option sandbox-build-dir /build-non-standard
+         --option extra-sandbox-paths "/nix/store $(dirname "$(dirname "$(type -p nix)")")")
 
 # The builds of fixed-add-own-output.sh, with the sandbox.
 source ./fixed-add-own-output.sh "${sandbox[@]}"
@@ -46,3 +50,6 @@ for case in "after nar" "before dump"; do
     nix build -L --no-link "${sandbox[@]}" "${args[@]}"
     nix-store --verify-path "$(nix eval --raw "${args[@]}" outPath)"
 done
+
+# The builder writes other bytes to $out and ends with 0: what it added is the output.
+ownFile 0 --arg other true
