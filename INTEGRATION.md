@@ -16,7 +16,7 @@ that merge commit's message.
 
 Base `master` commit: `6965392507e19998de706aa15e514f81e9b7ce11`
 
-Merged `master` commit: `6fa1defb4d5869a3e8c8a1ad8e25b0cab59f596d`
+Merged `master` commit: `db565067731f12222be32699b46450c43d104cf6`
 
 ## Merged branches
 
@@ -464,12 +464,12 @@ Resolutions, each described in its merge commit's message:
   merge 15's second call of it, the retry after an external builder
   has declined, passed five arguments: the merged tree did not
   compile. The retry keeps the same output locks and is given the same
-  lock files. Only that it compiles holds the line: with an empty set
-  in its place the tree builds, and the store's unit tests,
-  `recursive-enclosing-lock.sh`, `external-builders-decline.sh`,
-  `external-builders.sh` and `fixed-add-own-output.sh` pass (measured
-  when the merge was made). No test has a build that an external
-  builder declined ask for itself.
+  lock files. When the merge was made only the compiler held the
+  line: with an empty set in its place the tree built, and the
+  store's unit tests, `recursive-enclosing-lock.sh`,
+  `external-builders-decline.sh`, `external-builders.sh` and
+  `fixed-add-own-output.sh` passed (measured). The third
+  integration-only commit, named below, adds the case that holds it.
   Git merged `derivation-building-goal.cc`, its header, `store-api.cc`
   and `tests/functional/meson.build` by itself. In each, and in
   `pathlocks.hh` but for the shared include, the fix's lines are the
@@ -484,6 +484,19 @@ Resolutions, each described in its merge commit's message:
   holds the fix here: with the goal's question taken out,
   `recursive-enclosing-lock.sh` fails at its first row (both measured
   when the merge was made).
+- "Merge upstream master db56506773" (after merge 47 and the describe
+  commit that follows it): no conflict. Nine commits, which are five
+  changes and the four merges that brought them in; five files, 35
+  lines added and 32 removed. Both sides changed one file,
+  `src/libstore-c/nix_api_store.h`: upstream rewords the comment of
+  `nix_store_is_valid_path`, some 80 lines below merge 2's
+  declaration of `nix_build_child_main`. Git merged it by itself, and
+  the merge's lines in it are upstream's own; the other four files
+  are upstream's, byte for byte. Three of the five changes are
+  comments in two headers of the C API and a release note of 2.34.
+  The other two are "packaging: Drop LTO" and a fix of
+  `tests/functional/user-envs.nix`: see the Known-state entry on this
+  merge.
 
 Rows marked PENDING REVIEW or PENDING RE-REVIEW are merged for the gate;
 their reviews are not yet done, and this candidate is not pushed until
@@ -522,9 +535,16 @@ upstream in d21034932d; dropped by decision), `nix-fix/empty-flat-fork`
 The `integ/*` branches hold this fork's own commits that are not (yet) a
 `nix-fix/*` branch of their own.
 
-Integration-only commits (adaptations that belong to no source branch): two. One line of merge 43, the name of
+Integration-only commits (adaptations that belong to no source branch): three. One line of merge 43, the name of
 the lookup cache's database, is this branch's own as well: see that merge's resolution entry. So is one line of merge 47, an
 argument at the second call of `buildLocally`: see that merge's resolution entry.
+The third, after the merge of `master` db56506773, is "tests/functional/recursive-enclosing-lock: a build that an
+external builder declined": a case of merge 47's test in which a derivation that asks for itself is declined by an
+external builder program and then built by Nix itself. It needs merge 15 (the retry after a decline) and merge 47, and
+it holds merge 47's own line: with an empty set in place of the lock files at the second call of `buildLocally`, the
+request from the builder that Nix starts waits and the test fails, by itself and behind a daemon; with no external
+builder named, the case fails at its check that the program ran (both measured). So that a daemon has the feature,
+the commit adds `external-builders` to the features the test enables: its one change to a line of the branch.
 The second, after merge 40, is "tests/functional/build-hook-waiting: a connecting hook with an eval store": a case
 of `build-hook-waiting.sh` in which two derivations that are in the evaluation store only are built through a
 `unix://` machine. It needs merge 13 (a hook is given a derivation that is not in the build store, and Nix copies it
@@ -582,6 +602,32 @@ this file and `maintainers/integration-status.sh`.
   among this flake's checks, so nothing here fails on it.
   `nix_build_child_main` (merge 2) is not marked `NIXC_NOEXCEPT` as
   upstream's C API functions now are.
+- Since the merge of upstream `master` db56506773: this branch's
+  packaged components are built without link-time optimisation.
+  Upstream's "packaging: Drop LTO" removed from
+  `packaging/components.nix` the `preConfigure` that added
+  `-Db_lto=true` to the meson flags of a component built as `release`
+  or `minsize`, on every host but Windows, Cygwin and a static one.
+  No merged branch changes that file or sets the flag elsewhere.
+  What it does to a gate: a packaged component is built from its own
+  sources, so a new tip rebuilds only the components that it changed
+  and what depends on them; this merge changes the derivation of
+  every component for a host that is not static, the ones no commit
+  touched included, and with them everything built from them: the
+  package checks, the daemon compatibility runs, the Nix of the
+  NixOS VM tests. The static (musl) components were built without
+  the flag before and do not change by it (evaluated for
+  x86_64-linux at the commit before the merge and at the merge:
+  `nix-store` loses the flag from its `preConfigure` and is another
+  derivation, `nix-store-static` is one and the same derivation).
+  Without the flag the components' link steps are shorter and the
+  programs that the checks run are not optimised across translation
+  units; neither was measured, and no check measures speed.
+  The merge's other change that a check can see is upstream's "give
+  user-envs programs a real interpreter", which hands `shell` to the
+  builder of `tests/functional/user-envs.nix`. No merged branch
+  changes that file, its builder script or `user-envs.sh`; the test
+  passes on this tree in a development build (measured).
 - The gate of da34491316, this branch before merge 39 (142 targets on
   x86_64-linux: this flake's checks, its default package, the static
   functional suite, 15 NixOS VM tests, and the checks, packages and
@@ -950,9 +996,9 @@ this file and `maintainers/integration-status.sh`.
   apart from the series; it is not in this branch. The other defect
   that the same review found, a build that asks through recursive
   Nix for its own derivation and never ends, is what merge 47 fixes.
-- Merge 47, what holds it and what does not. The value of the
-  merge's own line is held by no test (see the resolutions). The
-  lines for Windows (`src/libstore/windows/pathlocks.cc`) are
+- Merge 47, what holds it and what does not. The merge's own line
+  is held by the case that the third integration-only commit adds to
+  the fix's test (see the resolutions). The lines for Windows (`src/libstore/windows/pathlocks.cc`) are
   compiled by no target of the gate. The fix's test skips on NixOS,
   so the VM functional tests do not run it; behind a daemon of this
   build it runs (measured when the merge was made). Two of
