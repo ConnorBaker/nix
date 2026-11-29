@@ -9,6 +9,8 @@
 #include "nix/util/error.hh"
 #include "nix/util/repair-flag.hh"
 
+#include "build/derivation-check.hh"
+
 namespace nix {
 
 static StorePath pathPartOfReq(const SingleDerivedPath & req)
@@ -281,10 +283,62 @@ void RestrictedBuilder::ensurePath(const StorePath & path)
 }
 
 void RestrictedStore::registerDrvOutputUnchecked(const Realisation & info)
-// XXX: This should probably be allowed as a no-op if the realisation
-// corresponds to an allowed derivation
 {
-    throw Error("registerDrvOutput");
+    /* A build's word must never be taken for a run of a builder. So a
+       build may register an entry only for a derivation that is never
+       built, and only a path that a builder of that derivation could
+       have submitted and that this build already has. */
+    auto refuse = [&](const std::string & why) {
+        throw Error("cannot register build trace entry '%s' in recursive Nix: %s", info.id.render(*next), why);
+    };
+
+    auto drv = next->readDerivation(info.id.drvPath);
+
+    /* The system as well: a Nix that knows nothing of such derivations
+       then starts no builder for one and sends it nowhere, as long as
+       nothing there lists that system and its build hook is the stock
+       one. */
+    if (!drv.isRecordOnly() || drv.platform != "record-only")
+        refuse("the builder and the system of its derivation must both be 'record-only'");
+
+    /* The entry stands alone: it is all that its derivation has, and no
+       entry of an input derivation is under it. Only for a floating
+       output is the path the build trace's to say. */
+    auto * output = get(drv.outputs, info.id.outputName);
+    if (drv.outputs.size() != 1 || !output || !std::holds_alternative<DerivationOutput::CAFloating>(output->raw))
+        refuse("its output must be the only output of its derivation, and floating content-addressed");
+    auto basicDrv = drv.mapInputs([&](const std::set<SingleDerivedPath> & inputs) {
+        StorePathSet srcs;
+        for (auto & input : inputs)
+            if (auto * opaque = std::get_if<SingleDerivedPath::Opaque>(&input.raw()))
+                srcs.insert(opaque->path);
+            else
+                refuse("its derivation must not have input derivations");
+        return srcs;
+    });
+
+    auto & path = info.outPath;
+    if (!next->isValidPath(path))
+        refuse(fmt("path '%s' is not valid", next->printStorePath(path)));
+    /* An output of a path that is a derivation would be built. */
+    if (path.isDerivation())
+        refuse(fmt("path '%s' is a derivation", next->printStorePath(path)));
+    /* A build request for a registered output makes its closure visible. */
+    StorePathSet closure;
+    next->computeFSClosure(path, closure);
+    for (auto & p : closure)
+        if (!goal.isAllowed(p))
+            refuse(fmt("path '%s' is unknown", next->printStorePath(p)));
+
+    checkOutputs(
+        *next,
+        info.id.drvPath,
+        basicDrv,
+        derivation::optionsFromStructuredAttrs(*next, drv.env, get(drv.structuredAttrs)).outputChecks,
+        {{info.id.outputName, *next->queryPathInfo(path)}});
+
+    /* Nobody vouches for the entry beyond this store: it is unsigned. */
+    next->registerDrvOutput(Realisation{{.outPath = path}, info.id}, NoCheckSigs);
 }
 
 void RestrictedStore::submitOutput(const SingleDerivedPath & path, const OutputName & output)

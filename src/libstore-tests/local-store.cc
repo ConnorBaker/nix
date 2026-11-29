@@ -1,10 +1,16 @@
 #include <gtest/gtest.h>
+#include <gmock/gmock.h>
 
 #include "nix/store/local-store.hh"
 #include "nix/store/globals.hh"
+#include "nix/store/build/worker.hh"
+#include "nix/store/derivation/resolution.hh"
+#include "nix/store/restricted-store.hh"
+#include "nix/store/tests/libstore.hh"
 
 #include "nix/util/archive.hh"
 #include "nix/util/memory-source-accessor.hh"
+#include "nix/util/terminal.hh"
 
 #ifdef _WIN32
 #  include "nix/util/tests/wine.hh"
@@ -340,6 +346,197 @@ TEST_F(LocalStoreGcRootTest, addPermRootKeepsOtherFiles)
     writeFile(gcRoot, "not a root");
     EXPECT_THROW(store->addPermRoot(path, gcRoot), Error);
     EXPECT_EQ(readFile(gcRoot), "not a root");
+}
+
+using ::testing::HasSubstr;
+
+/* What a build may register through its recursive Nix socket, issued
+   here where `nix copy` in a build cannot issue it, and the request that
+   a build hook sends. The build is stood in for by the paths it sees. */
+class RecordOnlyTest : public LocalStorePathInfoCacheTest
+{
+protected:
+    EnableExperimentalFeature caDerivations{"ca-derivations"};
+    EnableExperimentalFeature impureDerivations{"impure-derivations"};
+
+    struct Build : RestrictionContext
+    {
+        StorePathSet seen;
+
+        const StorePathSet & originalPaths() override
+        {
+            return seen;
+        }
+
+        bool isAllowed(const StorePath & path) override
+        {
+            return seen.contains(path) || state_.lock()->addedPaths.contains(path);
+        }
+
+        bool isAllowed(const DrvOutput &) override
+        {
+            return false;
+        }
+
+        bool shouldModifySandbox() override
+        {
+            return false;
+        }
+
+        void submitOutput(const SingleDerivedPath &, const OutputName &) override {}
+
+        void addDependencyImpl(const StorePath &) override {}
+    } build;
+
+    const DerivationOutput floating{DerivationOutput::CAFloating{
+        .method = ContentAddressMethod::Raw::NixArchive,
+        .hashAlgo = HashAlgorithm::SHA256,
+    }};
+
+    /* A derivation `rk` without a builder, whose one output is `out`. */
+    BasicDerivation keyDrv(DerivationOutput output, std::string system = "record-only")
+    {
+        BasicDerivation drv{
+            .outputs = {{"out", std::move(output)}},
+            .platform = system,
+            .builder = "record-only",
+            .env = {{"out", ""}},
+            .name = "rk",
+        };
+        fillInOutputPaths(drv, *store);
+        return drv;
+    }
+
+    StorePath key(DerivationOutput output)
+    {
+        return store->writeDerivation(unresolve(keyDrv(std::move(output))));
+    }
+
+    /* A file with the name, method and algorithm of the output above. */
+    StorePath object(std::string_view contents, const StorePathSet & references = {})
+    {
+        StringSink nar;
+        dumpString(contents, nar);
+        StringSource source{nar.s};
+        return store->addToStoreFromDump(
+            source,
+            "rk",
+            FileSerialisationMethod::NixArchive,
+            ContentAddressMethod::Raw::NixArchive,
+            HashAlgorithm::SHA256,
+            references,
+            NoRepair);
+    }
+
+    /* Why the build may not register `path` as `key^out`; empty if it may. */
+    std::string refusal(const StorePath & key, const StorePath & path)
+    {
+        try {
+            makeRestrictedStore(make_ref<LocalStoreConfig>(*store->config), ref{store}, build)
+                ->registerDrvOutput(Realisation{{.outPath = path}, DrvOutput{key, "out"}}, CheckSigs);
+            return "";
+        } catch (Error & e) {
+            return stripANSIEscapes(e.msg());
+        }
+    }
+};
+
+/* This store asks its clients for signed entries. A build's entry is
+   taken unsigned: the conditions tested below are the check in its place. */
+TEST_F(RecordOnlyTest, registeredWhereSignaturesAreRequired)
+{
+    auto k = key(floating);
+    auto node = object("node");
+    build.seen = {node};
+    ASSERT_TRUE(store->config->requireSigs.get());
+    EXPECT_EQ(refusal(k, node), "");
+    auto held = store->queryRealisation(DrvOutput{k, "out"});
+    EXPECT_TRUE(held && held->outPath == node && held->signatures.empty());
+}
+
+TEST_F(RecordOnlyTest, registeredPathMustBeSeenWithItsClosure)
+{
+    auto k = key(floating);
+    auto leaf = object("leaf");
+    auto middle = object("middle", {leaf});
+    auto node = object("node", {middle});
+
+    /* The build sees the path and what it refers to, and not all of
+       what that refers to. */
+    build.seen = {k, node, middle};
+    EXPECT_THAT(refusal(k, node), HasSubstr("path '" + store->printStorePath(leaf) + "' is unknown"));
+
+    /* A build request makes a registered output visible with its
+       closure. Nothing was registered, so nothing becomes visible. */
+    Worker worker{*store, *store};
+    makeRestrictedBuilder(worker, build)
+        ->buildPathsWithResults({DerivedPath::Built{makeConstantStorePathRef(k), OutputsSpec::Names{"out"}}});
+    EXPECT_FALSE(build.isAllowed(leaf));
+
+    build.seen = {middle, leaf};
+    EXPECT_THAT(refusal(k, node), HasSubstr("path '" + store->printStorePath(node) + "' is unknown"));
+}
+
+/* The refusal is the registration's own, not the store's when it is
+   asked for the path's closure. */
+TEST_F(RecordOnlyTest, registeredPathMustBeValid)
+{
+    build.seen = {path};
+    EXPECT_THAT(
+        refusal(key(floating), path),
+        HasSubstr("in recursive Nix: path '" + store->printStorePath(path) + "' is not valid"));
+}
+
+/* For these outputs the path's content address is not compared with the
+   output, or is the output's own, so only the output's kind refuses. */
+TEST_F(RecordOnlyTest, registeredOutputMustBeFloating)
+{
+    auto node = object("node");
+    build.seen = {node};
+
+    auto refusalFor = [&](DerivationOutput output) { return refusal(key(std::move(output)), node); };
+    auto notFloating = HasSubstr("floating content-addressed");
+
+    EXPECT_THAT(refusalFor(DerivationOutput::CAFixed{.ca = *store->queryPathInfo(node)->ca}), notFloating);
+    /* Input-addressed: `keyDrv` fills in the path of a deferred output. */
+    EXPECT_THAT(refusalFor(DerivationOutput::Deferred{}), notFloating);
+    EXPECT_THAT(
+        refusalFor(
+            DerivationOutput::Impure{
+                .method = ContentAddressMethod::Raw::NixArchive,
+                .hashAlgo = HashAlgorithm::SHA256,
+            }),
+        notFloating);
+
+    /* Deferred: the path is left out. The store warns of a future error
+       when it is given this, and reads it back as it was written. */
+    auto deferred = keyDrv(floating);
+    deferred.outputs.insert_or_assign("out", DerivationOutput::Deferred{});
+    auto k = store->writeDerivation(unresolve(deferred));
+    ASSERT_TRUE(std::holds_alternative<DerivationOutput::Deferred>(store->readDerivation(k).outputs.at("out").raw));
+    EXPECT_THAT(refusal(k, node), notFloating);
+}
+
+/* The derivation's own checks of its output hold for a registered path. */
+TEST_F(RecordOnlyTest, registeredPathMustPassOutputChecks)
+{
+    auto drv = keyDrv(floating);
+    drv.env["allowedReferences"] = "";
+    auto leaf = object("leaf");
+    auto node = object("node", {leaf});
+    build.seen = {leaf, node};
+    EXPECT_THAT(refusal(store->writeDerivation(unresolve(drv)), node), HasSubstr("is not allowed to refer to"));
+}
+
+/* What another machine's build hook sends is the derivation itself. */
+TEST_F(RecordOnlyTest, buildDerivationNeverBuilds)
+{
+    auto drv = keyDrv(floating, settings.thisSystem);
+    Worker worker{*store, *store};
+    auto result = worker.buildDerivation(store->writeDerivation(unresolve(drv)), drv, bmNormal);
+    auto * failure = result.tryGetFailure();
+    ASSERT_TRUE(failure);
+    EXPECT_THAT(stripANSIEscapes(failure->msg()), HasSubstr("its builder is 'record-only'"));
 }
 
 } // namespace nix

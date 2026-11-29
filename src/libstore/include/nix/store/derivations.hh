@@ -230,6 +230,16 @@ struct Derivation
     bool isBuiltin() const;
 
     /**
+     * Whether this derivation declares that it has no builder. Such a
+     * derivation is never built: its build trace entries are registered
+     * or substituted.
+     */
+    bool isRecordOnly() const
+    {
+        return builder == "record-only";
+    }
+
+    /**
      * Return the output names of a derivation.
      */
     StringSet outputNames() const;

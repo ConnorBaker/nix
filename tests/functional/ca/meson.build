@@ -21,6 +21,7 @@ suites += {
     'nix-run.sh',
     'nix-shell.sh',
     'post-hook.sh',
+    'record-only.sh',
     'recursive.sh',
     'repair.sh',
     'repl.sh',
