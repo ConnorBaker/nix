@@ -69,6 +69,7 @@ Merged `master` commit: `db565067731f12222be32699b46450c43d104cf6`
 | 45 | `nix-fix/release-evaluator` | `32f4fcc2e2ffb2d09d1aa6b5283eccad6123bd8c` | The branch's next commit (its parent is 77253d340c, merged as row 28), test only: the data of `build-release-evaluator.nix` are laid out in pieces, the 3 million strings in 100 lists with an array each and the list of the pieces in a `let` of its own, so that no object leads to more than a hundredth of the strings. On aarch64 the test failed now and then although the release had done its work: `nix build` keeps a word on its stack that can pass for a heap address, and with the old layout such a word kept the whole list in more than one case in three. The strings, the two cases, the threshold and the script's commands are unchanged |  |  |
 | 46 | `nix-fix/floating-scratch-path` | `f82b2e182b9b0b979d0e2106cf492bba206ac4c9` | While a floating content-addressed derivation is built, its builder is told a provisional path for each output. That path is now the same for a first build, a rebuild and `--check`: a rebuild was told the path the output had been given before, or one derived from it, so an output that keeps its own path in a form that cannot be rewritten (an ELF build ID, for example) came out different. Where the build writes under a root of its own, as a sandboxed build on Linux or FreeBSD does and as an external builder's build now does (except for a Darwin system), the path depends only on the store directory, the derivation's name and the output's name, so it no longer changes with the inputs; a build started through recursive Nix from inside a build of the same name and output would be told the same path, and fails with "is being built from inside a build with the same name and output". Without a sandbox and on macOS the path still depends on the derivation, and is removed before a build and after a build that succeeded, so the files of a failed attempt no longer end up in the next one's output. An impure derivation is told a random path at every build, as before. An external builder's `build.json` has a new field `hostOutputs`, the place where each output must be left, and is of version 2 when that is not where `outputs` says (see the Known-state entry on merge 46 and Tribuchet). Outputs that keep their provisional path in a form that cannot be rewritten change once. Release note `floating-scratch-path.md`. Twenty-three commits, made on this branch at 78e3105524 (rows 1 to 33) |  |  |
 | 47 | `nix-fix/build-inside-own-build` | `4801dac0f2014c956e3223167f83d50d932fe2b7` | A builder with recursive Nix can ask its store connection for work that needs an output lock held by the build that runs it, or by a build that one runs inside: a build of its own derivation or of something that depends on it, the registration of a floating output, a substitution, a copy from an evaluation store, a direct add. The holder keeps the lock until that work is done, so the work never ended. Such work now fails at once and names the lock and the build that holds it: the building goal ends with "cannot build …: it needs the lock on …, which is held by the build of …, and this request was made from inside that build", and a request for locks that may wait throws "cannot wait for the lock on …: it is held by the build of …" before the first of them is taken. A request that does not wait is never refused, no lock is skipped, and a wait for any other lock, a sibling's included, waits as before; there is no timeout and no setting. A builder that adds its own output is still let through, by merge 32 (see the resolutions). Test `recursive-enclosing-lock.sh`, unit tests in `src/libstore-tests/pathlocks.cc` and `worker-substitution.cc`. Three commits, the last two of tests only. On upstream `master` 6fa1defb4d |  |  |
+| 48 | `nix-fix/floating-scratch-path` | `4a26c1b3cdc3a15215f9dafc2cc8d55ac6f0e7cf` | The branch's next commit (its parent is f82b2e182b, merged as row 46), test only. The external builder program of `external-builders-floating.sh` gives a builder the test's `NIX_CONF_DIR` besides the build document's environment, so that a `nix` that a builder starts (the rows about builds from inside a build) no longer reads the configuration of the machine the test runs on, where a file that names a missing plugin, another store or `restrict-eval` failed those rows; the test's last build fails unless its builder has it. And that script and `linux-sandbox-floating.sh` set `errtrace`, so that the harness names a command that fails inside one of their own functions (the check for a builder's missing line, a build that fails in a row that calls `build` by itself), where such a test ended without the "test failed at" lines |  |  |
 
 Resolutions, each described in its merge commit's message:
 - merge 5 (replace-valid-path): no conflict that git flags, but h1-build-traces
@@ -434,7 +435,8 @@ Resolutions, each described in its merge commit's message:
   that the series puts around the call still receives it: with that
   `catch` made to rethrow, `external-builders-floating.sh` fails on
   this tree at its line 188, a row about a build that starts builds of
-  its own (measured when the merge was made).
+  its own (measured when the merge was made; since merge 48 that row
+  is line 189).
   The series' last three commits change its tests only. The first is
   there for this branch. The series was made on 78e3105524, before
   the merge of `master` 6fa1defb4d, with which every component and
@@ -497,6 +499,32 @@ Resolutions, each described in its merge commit's message:
   The other two are "packaging: Drop LTO" and a fix of
   `tests/functional/user-envs.nix`: see the Known-state entry on this
   merge.
+- merge 48 (floating-scratch-path, the branch's next commit): no
+  conflict. Nothing else has changed
+  `tests/functional/external-builders-floating.sh` and
+  `linux-sandbox-floating.sh` since merge 46, so after this merge
+  both are the branch's, byte for byte. The commit answers two
+  findings of a review of f6dd2170be. With stand-ins for a host
+  configuration file, three of that review's six failed the rows
+  about builds from inside a build before the commit (a missing
+  plugin, another store, `restrict-eval`) and none does after it; a
+  stand-in that the test's own expression names still fails them
+  (measured by the commit's author on the branch's tree, with the
+  stand-in as what a `nix` reads when nothing names a directory:
+  user namespaces were not available to replace the host's file).
+  On this tree, with the program's new line taken out, the test
+  fails at its last check, and the harness names the function's line
+  and the row's (measured when the merge was made).
+  Not run by anyone: `linux-sandbox-floating.sh` with its new line
+  where it does not skip (a package build runs it), and a host whose
+  real file is hostile. The commit's message says that a package
+  build has no host configuration file; no gate's log has a line
+  about that. Nix's sandbox makes `/etc` with `passwd`, `group` and
+  `hosts` only (read), and a probe build on one host found exactly
+  those three (measured).
+  The harness is not changed: in every other test a command that
+  fails inside a function of the test's own still ends the test
+  without the "test failed at" lines.
 
 Rows marked PENDING REVIEW or PENDING RE-REVIEW are merged for the gate;
 their reviews are not yet done, and this candidate is not pushed until
@@ -869,8 +897,9 @@ this file and `maintainers/integration-status.sh`.
   4cf9353cae and at its next commit 121bf01f5c, the branch's tip;
   `integration-status.sh` compares only the newer merge with the branch's
   tips and reports a tip still at 4cf9353cae as OLDER. Rows 24, 28 and
-  45 (`nix-fix/release-evaluator`, three commits one after the other)
-  and rows 3 and 29 (`nix-fix/builddrv-repair`) are of the same kind.
+  45 (`nix-fix/release-evaluator`, three commits one after the other),
+  rows 3 and 29 (`nix-fix/builddrv-repair`) and rows 46 and 48
+  (`nix-fix/floating-scratch-path`) are of the same kind.
 - Rows 9 and 33 are two revisions of one change under two branch names:
   `nix-fix/u98-storepath` stays at 20102598eb, and
   `eval-store-copy-from-build-store` (2e385bdf57), a rewrite of that
@@ -879,12 +908,14 @@ this file and `maintainers/integration-status.sh`.
   own lines are that head's. `integration-status.sh` knows a branch by
   its name, so it checks the two rows separately, each against its own
   branch's tips, and does not report row 9 as superseded as it does rows
-  2, 3, 24, 26, 28, 36, 38 and 39; it would report
+  2, 3, 24, 26, 28, 36, 38, 39 and 46; it would report
   `nix-fix/u98-storepath` only if that branch moved.
 - Every merged branch exists in this fork, and this branch merges its tip:
   the branches are what integration is made of, and each is the source of
   its upstream PR. When this was written the branch of row 47 was not
-  in this fork yet; it is pushed with this branch. Row 46's branch was
+  in this fork yet, and the branch of row 48 was there without that
+  row's commit (at row 46's); they are pushed with this branch. Row
+  46's branch was
   made on this branch, not on upstream `master`: as it is, it holds
   rows 1 to 33 too.
 - The database of the lookup cache has a name of this branch's own
@@ -971,24 +1002,11 @@ this file and `maintainers/integration-status.sh`.
   asserts is pinned only where that test runs: it needs the sandbox
   and a Nix from the store, so it runs in the package's check and
   skips in a development build.
-- Merge 46, two findings of a review of the series' last commits
-  that are left for one more commit on the branch. That commit is
-  made and is not merged here: it waits for its reviews. Since the
-  program of `external-builders-floating.sh` gives a builder the
-  document's environment only, a `nix` that such a builder starts
-  (the rows about builds from inside a build) has no `NIX_CONF_DIR`
-  and reads the host's Nix configuration: with a host file that sets
-  `store`, `plugin-files` or `restrict-eval` those rows fail
-  (measured with stand-ins for such a file by a review of
-  f6dd2170be; a package build has no host configuration). And when a
-  command fails inside one of the test's own functions, the test
-  ends with that command's status and without the harness's "test
-  failed at" lines; only the trace shows where. That is so for the
-  check for a builder's missing line, which the review found, and
-  for a build that fails in a row that calls the test's `build`
-  function by itself (measured when the commit was made); in
-  `linux-sandbox-floating.sh`, which has the same two functions, it
-  was read and not run.
+- Merge 46, the two findings that were left for one more commit on
+  the branch (a builder's `nix` read the host's configuration; a
+  failure inside one of the tests' own functions was not named by
+  the harness): merge 48 is that commit. See its row and its
+  resolution entry, which also says what of it nobody has run.
 - Older than merge 46 and not changed by it (found by a review of
   the series, measured on its tip and on its base, not rerun on this
   tree): `nix-build --repair` of a floating output whose content is
