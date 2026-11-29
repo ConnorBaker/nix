@@ -607,6 +607,15 @@ static Pid spawnBuildChild(std::string_view state, std::vector<FdRedirection> fd
         }
         pid_t pid;
         ssize_t n = 0;
+        /* A server is asked again only once its reply was read: the next
+           recv would take a reply left unread for its own. Any other way
+           out of here ends it (these close and kill, and do not throw). */
+        Finally retire([&] {
+            if (n != sizeof pid) {
+                Pid process = std::move(server.pid);
+                AutoCloseFD socket = std::move(server.socket);
+            }
+        });
         try {
             unix::sendMessageWithFds(server.socket.get(), std::as_bytes(std::span(targets)), sources);
             theirs.close();

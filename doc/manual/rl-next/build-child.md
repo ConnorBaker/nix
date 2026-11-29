@@ -7,6 +7,7 @@ A local build on Linux used to fork the multithreaded Nix process and run Nix co
 A fork of a multithreaded process may only make async-signal-safe calls until it executes another program, and that code allocated.
 Nix now starts one *build child server* per goal loop, a fresh exec of Nix with no threads, which forks the build children.
 The external builder, the pager and the helper that adds a path to a recursive Nix sandbox are no longer started from such a fork either.
+A connection of a recursive Nix build keeps one build child server of its own for the helpers that add its paths.
 
 This affects programs that use libnixstore to build locally:
 
