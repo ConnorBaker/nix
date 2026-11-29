@@ -57,12 +57,15 @@ out=$(inTerminal TERM=xterm "NIX_PAGER='cat; echo PAGER-RAN'" nix-store -q)
 [[ $out = *PAGER-RAN* && ! -s $log ]] || { cat "$log" >&2; fail "the pager's child allocated or did not run"; }
 
 # Local builds: unsandboxed, sandboxed, and recursive Nix adding a path to
-# the sandbox (the last two skipped where the sandbox is unavailable).
+# the sandbox (the last two skipped where the sandbox is unavailable). The
+# last one's builder runs the Nix under test, and its sandbox gets the Nix
+# store alone: it is also skipped where that Nix is not in the Nix store.
 localDrv="with import ${config_nix}; mkDerivation { name = \"fork-alloc-local\"; buildCommand = \"echo > \$out\"; }"
 expectNoChildAlloc nix-build --no-out-link -E "$localDrv"
 requireSandboxSupport
 NIX_STORE_DIR=/my/store NIX_REMOTE=$TEST_ROOT/store0 \
     expectNoChildAlloc nix-build --no-out-link -E "$localDrv" --option sandbox true --option sandbox-paths /nix/store
+if [[ $(type -p nix) != /nix/store/* ]]; then skipTest "Nix is not from Nix store"; fi
 enableFeatures recursive-nix
 NIX_STORE_DIR=/my/store NIX_REMOTE=$TEST_ROOT/store0 \
     expectNoChildAlloc nix-build --no-out-link --option sandbox true --option sandbox-paths /nix/store -E "
