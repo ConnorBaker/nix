@@ -474,9 +474,9 @@ public:
     void registerDrvOutput(const Realisation & info, CheckSigsFlag checkSigs) override;
 
     enum struct TracesOf {
-        Lone,       ///< copied or substituted: a trace replaces none that differs
+        Lone,       ///< copied or substituted: after the drop of stale traces, a trace replaces none that differs
         WholeBuild, ///< all outputs of one build: they replace the recorded traces
-        MaybeMixed, ///< outputs perhaps of several builds: taken only if equal or if none is traced
+        MaybeMixed, ///< outputs perhaps of several builds: after that drop, taken only if equal or if none is traced
     };
 
     /**
@@ -494,6 +494,15 @@ public:
     std::optional<std::string> getVersion() override;
 
 protected:
+
+    /**
+     * Whether `registerBuildTraces` drops the recorded build traces of a
+     * derivation none of which names a path that is valid in this store.
+     */
+    virtual bool canDropStaleBuildTraces()
+    {
+        return true;
+    }
 
     void verifyPath(
         const StorePath & path,

@@ -36,13 +36,25 @@ nix-build ./nondeterministic-ns.nix -A multiOut --no-out-link
 nix copy --to "file://$TEST_ROOT/bt-cache" -f ./nondeterministic-ns.nix multiOut
 nix-store --delete "$(traced "$multiOutput" out)" "$(traced "$multiOutput" lib)" "$(traced "$multiOutput" dev)"
 nix-build ./nondeterministic-ns.nix -A multiOut --no-out-link
-nix-store --delete "$(traced "$multiOutput" out)"
+nix-store --delete "$(traced "$multiOutput" out)" "$(traced "$multiOutput" dev)"
 expectStderr 1 nix copy --no-check-sigs --from "file://$TEST_ROOT/bt-cache" -f ./nondeterministic-ns.nix 'multiOut^out' > "$TEST_ROOT/bt-log"
 # Through a daemon, only who may write to the store can delete its traces: the hint says so.
 grepQuiet "as a user that may write to this store" "$TEST_ROOT/bt-log"
 cmd=$(grep -o "nix store build-trace delete [^;]*" "$TEST_ROOT/bt-log")
 eval "$cmd"
 expect 1 nix store build-trace info "$multiOutput"^lib
+
+# Once no traced output is valid here, nothing is left that a trace alone could be mixed with: it
+# replaces the stale traces. Those of the outputs it does not name go too: their outputs could be
+# fetched again and would then stand beside it, of another build.
+nix-build ./nondeterministic-ns.nix -A multiOut --no-out-link
+nix-store --delete "$(traced "$multiOutput" out)" "$(traced "$multiOutput" lib)" "$(traced "$multiOutput" dev)"
+mkdir "$(traced "$multiOutput" lib)" # on disk again, not valid: validity is the database's
+nix copy --no-check-sigs --from "file://$TEST_ROOT/bt-cache" -f ./nondeterministic-ns.nix 'multiOut^out'
+[[ -e $(traced "$multiOutput" out) ]]
+expect 1 nix store build-trace info "$multiOutput"^lib
+expect 1 nix store build-trace info "$multiOutput"^dev
+nix store build-trace delete "$multiOutput"^out
 
 # Multi-output first
 nix-build ./nondeterministic-ns.nix -A multiOut --no-out-link

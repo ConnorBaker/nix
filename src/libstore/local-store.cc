@@ -120,6 +120,8 @@ struct LocalStore::State::Stmts
     SQLiteStmt QueryDerivationOutputs;
     SQLiteStmt QueryRealisedOutput;
     SQLiteStmt QueryRealisedOutputNames;
+    SQLiteStmt QueryValidRealisedOutput;
+    SQLiteStmt DeleteRealisedOutputs;
     SQLiteStmt QueryPathFromHashPart;
     SQLiteStmt QueryValidPaths;
 };
@@ -412,6 +414,9 @@ LocalStore::LocalStore(ref<const Config> config)
             )");
         state->stmts->QueryRealisedOutputNames.create(
             state->db, "select outputName from BuildTraceV3 where drvPath = ?;");
+        state->stmts->QueryValidRealisedOutput.create(
+            state->db, "select 1 from BuildTraceV3 join ValidPaths on outputPath = path where drvPath = ? limit 1;");
+        state->stmts->DeleteRealisedOutputs.create(state->db, "delete from BuildTraceV3 where drvPath = ?;");
     }
 }
 
@@ -694,6 +699,14 @@ void LocalStore::registerBuildTraces(const StorePath & drvPath, const SingleDrvO
         auto state(_state->lock());
         SQLiteTxn txn(state->db);
         auto traced = [&] { return state->stmts->QueryRealisedOutputNames.use().apply(drvPath.to_string()); };
+        /* Recorded traces none of which names a path that is valid here are stale: no output is left
+           that one of another build could be mixed with. Unless a whole build replaces them anyway,
+           drop them all, also those of outputs not registered now (their paths could be fetched
+           again), and go on as if none were recorded. Validity is read from the database, in this
+           transaction. */
+        if (from != TracesOf::WholeBuild && canDropStaleBuildTraces()
+            && !state->stmts->QueryValidRealisedOutput.use().apply(drvPath.to_string()).next())
+            state->stmts->DeleteRealisedOutputs.use().apply(drvPath.to_string()).exec();
         bool anyTraced = from == TracesOf::MaybeMixed && traced().next();
         for (auto & [outputName, info] : outputs) {
             auto oldR = queryRealisation_(*state, {drvPath, outputName});

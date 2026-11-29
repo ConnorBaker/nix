@@ -148,6 +148,16 @@ private:
     void registerBuildTraces(const StorePath & drvPath, const SingleDrvOutputs & outputs, TracesOf from) override;
 
     /**
+     * No: the lower store's traces cannot be dropped, a dropped upper one
+     * brings the lower one back, and whether a path is valid in the lower
+     * store is not in the upper database.
+     */
+    bool canDropStaleBuildTraces() override
+    {
+        return false;
+    }
+
+    /**
      * Check lower store if upper DB does not have.
      */
     void queryPathInfoUncached(
