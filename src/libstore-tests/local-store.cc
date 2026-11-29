@@ -547,12 +547,14 @@ TEST_F(RecordOnlyTest, registeredOverAnEntryWhosePathIsNotHere)
     auto k = key(floating);
     /* The entry arrives and its path never does. */
     store->registerDrvOutput(Realisation{{.outPath = path}, DrvOutput{k, "out"}}, NoCheckSigs);
+    auto held = store->queryRealisation(DrvOutput{k, "out"});
+    ASSERT_TRUE(held && held->outPath == path && !store->isValidPath(path));
     auto here = object("here");
     auto other = object("other");
     build.seen = {here, other};
 
     EXPECT_EQ(refusal(k, here), "");
-    auto held = store->queryRealisation(DrvOutput{k, "out"});
+    held = store->queryRealisation(DrvOutput{k, "out"});
     EXPECT_TRUE(held && held->outPath == here);
 
     /* Nothing is registered in between. */
