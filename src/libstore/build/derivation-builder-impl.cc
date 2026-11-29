@@ -168,6 +168,13 @@ SingleDrvOutputs DerivationBuilderImpl::registerOutputs(LocalStore & localStore)
            might not reproduce it: then all outputs of one build are registered. */
         bool wanted = buildMode == bmCheck || !type(drv).hasKnownOutputPaths()
                       || !(initialInfo.known && initialInfo.known->isValid());
+        /* A fixed output that became valid during the build, because its builder put it into the
+           store itself, is this build's output. It is taken with its record, as a submitted one is. */
+        if (wanted && buildMode == bmNormal && derivationType.isFixed()
+            && localStore.isValidPath(initialInfo.known->path)) {
+            infos.emplace(outputName, *localStore.queryPathInfo(initialInfo.known->path));
+            wanted = false;
+        }
         if (!wanted) {
             outputReferencesIfUnregistered.insert_or_assign(
                 outputName, AlreadyRegistered{.path = initialInfo.known->path});

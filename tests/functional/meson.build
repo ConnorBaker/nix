@@ -120,6 +120,7 @@ suites = [
       'fetchurl.sh',
       'filter-source.sh',
       'fixed-add-own-output.sh',
+      'fixed-add-own-output-sandbox.sh',
       'fixed-slow-vs-bad.sh',
       'fixed.sh',
       'flamegraph-profiler.sh',

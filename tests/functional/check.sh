@@ -104,6 +104,7 @@ nix-build check.nix -A fetchurl --no-out-link --check
 
 nix-build check.nix -A fetchurl --no-out-link --repair
 [[ $(cat "$path") != foo ]]
+nix-store --verify-path "$path"
 
 echo 'Hello World' > "$TEST_ROOT/dummy"
 nix-build check.nix -A hashmismatch --no-out-link || status=$?

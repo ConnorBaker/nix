@@ -86,10 +86,11 @@ void ChrootDerivationBuilder::cleanupBuild(bool force)
     UnixDerivationBuilderImpl::cleanupBuild(force);
 
     /* Move paths out of the chroot for easier debugging of
-       build failures. */
+       build failures. Not to a content-addressed path: what
+       lies there is to have the content that its name says. */
     if (!force && buildMode == bmNormal)
         for (auto & [_, status] : initialOutputs) {
-            if (!status.known)
+            if (!status.known || derivationType.isCA())
                 continue;
             if (buildMode != bmCheck && status.known->isValid())
                 continue;

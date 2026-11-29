@@ -5,13 +5,16 @@ source common.sh
 # A fixed-output derivation's builder adds its own output path to the store,
 # which the build has already locked. Adding it must not lock it again: the
 # process would wait for itself forever. Concurrent adds must still not
-# overwrite each other.
+# overwrite each other. The path is the build's output: the post-build hook is
+# given it. Arguments are passed on to the builds.
 
 TODO_NixOS
 
 requireDaemonNewerThan "2.37.0pre20261120"
 
 enableFeatures 'recursive-nix dynamic-derivations ca-derivations'
+# Where build-hook-list-paths.sh lists the paths it is given.
+export HOOK_DEST=$TEST_ROOT/listing
 restartDaemon
 
 NIX_BIN_DIR=$(dirname "$(type -p nix)")
@@ -29,7 +32,7 @@ for feature in recursive-nix builder-rpc-v0; do
               --arg files "$files" --arg par "$par" --argstr hash "$(nix hash path "$ref")")
 
         out=$(nix eval --raw "${args[@]}" outPath)
-        nix build -L --no-link "${args[@]}" &
+        nix build -L --no-link --post-build-hook "$PWD/build-hook-list-paths.sh" "$@" "${args[@]}" &
         pid=$!
         # Instead of hanging, fail once a process waits for the output lock it holds.
         while [[ -e /proc/locks ]] && kill -0 "$pid" 2>/dev/null; do
@@ -46,5 +49,6 @@ for feature in recursive-nix builder-rpc-v0; do
         done
         wait "$pid"
         nix-store --verify-path "$out"
+        grepQuiet "$out" "$HOOK_DEST"
     done
 done
