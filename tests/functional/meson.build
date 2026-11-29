@@ -260,6 +260,7 @@ if nix_store.found()
       ],
       'tests' : [
         'build-child-faults.sh',
+        'build-child-kept-server.sh',
       ],
       'workdir' : meson.current_source_dir(),
     }

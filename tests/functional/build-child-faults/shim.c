@@ -1,9 +1,11 @@
-/* LD_PRELOAD shim for build-child-faults.sh: makes Nix or its build child
-   misbehave at one point, chosen by $NIX_TEST_FAULT. Each fault happens
-   once, recorded by a file in $NIX_TEST_FAULT_DIR, which also gets the
-   files that the test waits for. A process that Nix started with argv[0]
-   `__build-child` is a "build child program"; anything else is Nix (or a
-   builder, which none of the faults touch). */
+/* LD_PRELOAD shim for build-child-faults.sh and build-child-kept-server.sh:
+   makes Nix or its build child misbehave at one point, chosen by
+   $NIX_TEST_FAULT. Each fault happens once, recorded by a file in
+   $NIX_TEST_FAULT_DIR, which also gets the files that the tests wait for.
+   `count-servers` is no fault: with it, each build child server that
+   starts leaves a line in a file there. A process that Nix started with
+   argv[0] `__build-child` is a "build child program"; anything else is Nix
+   (or a builder, which none of the faults touch). */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
@@ -42,13 +44,15 @@ static int once(const char * name)
     return 1;
 }
 
-static void mark(const char * name)
+/* Write this process's pid to the file `name`: as its content, or with
+   `how` O_APPEND as one more line of it. */
+static void markAs(const char * name, int how)
 {
     const char * dir = getenv("NIX_TEST_FAULT_DIR");
     char path[PATH_MAX];
     if (!dir || snprintf(path, sizeof path, "%s/%s", dir, name) >= (int) sizeof path)
         return;
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    int fd = open(path, O_WRONLY | O_CREAT | how | O_CLOEXEC, 0644);
     if (fd == -1)
         return;
     char pid[16];
@@ -58,10 +62,18 @@ static void mark(const char * name)
     close(fd);
 }
 
+static void mark(const char * name)
+{
+    markAs(name, O_TRUNC);
+}
+
 __attribute__((constructor)) static void init(int argc, char ** argv)
 {
     loadedPid = getpid();
     buildChildProgram = argc > 0 && strcmp(argv[0], "__build-child") == 0;
+    /* Each build child server that starts leaves a line. */
+    if (buildChildProgram && fault("count-servers"))
+        markAs("servers", O_APPEND);
     /* As a program that does not start, e.g. for a missing library. */
     if (buildChildProgram && once("server-exits-at-start"))
         _exit(1);
@@ -189,11 +201,13 @@ ssize_t sendmsg(int fd, const struct msghdr * msg, int flags)
 }
 
 /* Nix, about to receive a build child's pid from the build child server:
-   failing as on a bad fd. */
+   failing as on a bad fd. `bind-reply-fails` is that in a thread other than
+   Nix's first, where a connection of a recursive build adds a path. */
 ssize_t recv(int fd, void * buf, size_t len, int flags)
 {
     REAL(recv);
-    if (!buildChildProgram && len == sizeof(pid_t) && isSeqpacket(fd) && once("reply-fails")) {
+    if (!buildChildProgram && len == sizeof(pid_t) && isSeqpacket(fd)
+        && (once("reply-fails") || (gettid() != getpid() && once("bind-reply-fails")))) {
         errno = EBADF;
         return -1;
     }

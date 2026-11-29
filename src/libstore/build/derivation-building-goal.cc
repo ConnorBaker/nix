@@ -1029,6 +1029,11 @@ Goal::Co<DerivationBuildingGoal::LocalBuildOutcome> DerivationBuildingGoal::buil
                     Worker freshWorker{goal.worker.store, goal.worker.evalStore};
                     freshWorker.enclosingScratchPaths = context.enclosingScratchPaths;
                     auto builder = makeRestrictedBuilder(freshWorker, context);
+#ifdef __linux__
+                    /* The paths that this connection adds are put into the
+                       sandbox through one build child server, not one each. */
+                    BuildChildServer buildChildServer;
+#endif
                     daemon::processConnection(
                         store, std::move(from), std::move(to), NotTrusted, recursiveFlag, builder.get_ptr());
                 }
