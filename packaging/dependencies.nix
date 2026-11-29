@@ -31,8 +31,8 @@ scope: {
   # across execve. The NixOS test mimalloc-thp-advice fails if mimalloc
   # advises again or disables them.
   #
-  # Nix's BumpMemoryResource still asks for huge pages for the evaluator's
-  # memory, and its page faults face the same stalls where they cannot be had.
+  # Nix's BumpMemoryResource does not ask for them either; the same test, and
+  # the unit test BumpMemoryResource.DoesNotAdviseHugePages, fail if it does.
   mimalloc = pkgs.mimalloc.overrideAttrs (attrs: {
     env = attrs.env or { } // {
       NIX_CFLAGS_COMPILE = toString [
