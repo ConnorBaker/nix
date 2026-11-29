@@ -155,6 +155,15 @@ Goal::Co<BuildResult> DerivationGoal::haveDerivation(bool storeDerivation)
                 worker.store.printStorePath(drvPath));
     }
 
+    /* From here on the derivation would be built: its inputs first, then
+       itself, under a lock, by the hook or by a child. A record-only
+       derivation has no builder, so none of that may start. */
+    if (drv->isRecordOnly())
+        co_return failure(BuildError(
+            BuildResult::Failure::InputRejected,
+            "cannot build '%s': its builder is 'record-only', so it is never built, and its build trace entries can only be registered or substituted",
+            worker.store.printStorePath(drvPath)));
+
     auto resolutionGoal = worker.makeDerivationResolutionGoal(drvPath, drv, buildMode);
     /* We'll handle the error below. */
     resolutionGoal->preserveFailure = true;
