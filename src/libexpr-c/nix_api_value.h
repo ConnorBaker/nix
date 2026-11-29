@@ -44,7 +44,8 @@ extern "C" {
 // Type definitions
 /** @brief Represents the state of a Nix value
  *
- * Thunk values (NIX_TYPE_THUNK) change to their final, unchanging type when forced.
+ * Thunks (NIX_TYPE_THUNK and NIX_TYPE_FAILED) change to their final, unchanging type when forced successfully.
+ * Values of the other types do not change.
  *
  * @see https://nix.dev/manual/nix/latest/language/evaluation.html
  * @enum ValueType
@@ -101,6 +102,16 @@ typedef enum {
      * @see Externals
      */
     NIX_TYPE_EXTERNAL,
+    /** A thunk that caches its failed evaluation
+     *
+     * Handle it as a thunk: force it with nix_value_force() before reading it.
+     * Some thunks throw immediately. Some are recoverable, in which case they
+     * may still succeed when forced.
+     * Recoverable failures include interruption by the user or a primop error
+     * set with NIX_ERR_RECOVERABLE.
+     *
+     * @since Nix 2.34. Before Nix 2.34, a thunk whose evaluation failed stayed NIX_TYPE_THUNK.
+     */
     NIX_TYPE_FAILED,
 } ValueType;
 
@@ -412,13 +423,13 @@ nix_value * nix_get_attr_byname(nix_c_context * context, const nix_value * value
 nix_value * nix_get_attr_byname_lazy(
     nix_c_context * context, const nix_value * value, EvalState * state, const char * name) NIXC_NOEXCEPT;
 
-/** @brief Check if an attribute name exists on a value
+/** @brief Query whether an attribute set has an attribute with the given name
  * @ingroup value_extract
  * @param[out] context Optional, stores error information
  * @param[in] value Nix value to inspect
  * @param[in] state nix evaluator state
  * @param[in] name attribute name
- * @return value, error info via context
+ * @return true if the attribute exists, false otherwise; error info via context
  */
 bool nix_has_attr_byname(nix_c_context * context, const nix_value * value, EvalState * state, const char * name)
     NIXC_NOEXCEPT;
