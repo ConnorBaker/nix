@@ -70,8 +70,8 @@ nix-build --no-out-link --option sandbox false --option build-users-group '' "$T
 # programs name is missing (masked here), runs its build child through it
 # too.
 # A builtin builder, so that nothing else needs the interpreter.
-# (Without patchelf, on Linux, the test fails: it does not skip.)
-loader=$(patchelf --print-interpreter "$(type -P nix)") || [[ $? != 127 || $(uname) != Linux ]]
+# (On Linux only patchelf's status 1, no interpreter, means a static nix: any other failure fails the test.)
+loader=$(patchelf --print-interpreter "$(type -P nix)") || [[ $? == 1 || $(uname) != Linux ]]
 [[ -n $loader ]] || skipTest "no dynamic loader named in nix (a static build?)"
 cp "$loader" "$TEST_ROOT/ld.so"
 echo through-loader > "$TEST_ROOT/fetched"
