@@ -4,6 +4,7 @@
 # what is at it, when the build has a root of its own (here: a chroot).
 
 source common.sh
+set -E # so that the harness names a command that fails inside a function too
 
 needLocalStore "the sandbox only runs on the builder side"
 

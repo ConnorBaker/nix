@@ -4,6 +4,7 @@
 # external builder runs it, and where the program must leave the output.
 
 source common.sh
+set -E # so that the harness names a command that fails inside a function too
 
 TODO_NixOS
 
@@ -22,7 +23,7 @@ exec 3<> "$sync/up" 4<> "$sync/down"
 
 # The external builder. It records what it is offered, then does what its
 # first argument says. It cannot give a builder a view of the store of its
-# own: the builder gets the document's environment, none of this script's,
+# own: a builder gets the document's environment and the test's NIX_CONF_DIR,
 # with `out` where the output must be left and `told` the path it would see.
 offered=$TEST_ROOT/offered
 program=$TEST_ROOT/program.sh
@@ -40,7 +41,7 @@ tmp=\$(jq -r .tmpDir < "\$2")
 builder=\$(jq -r .builder < "\$2")
 args=\$(jq -r '.args | join(" ")' < "\$2")
 eval "vars=(\$(jq -r '.env | to_entries[] | "\(.key)=\(.value)" | @sh' < "\$2"))"
-vars+=("told=\$(jq -r .env.out < "\$2")" "TMPDIR=\$tmp")
+vars+=("told=\$(jq -r .env.out < "\$2")" "TMPDIR=\$tmp" "NIX_CONF_DIR=$NIX_CONF_DIR")
 if jq -e .env.NIX_REMOTE < "\$2" > /dev/null; then vars+=("NIX_REMOTE=unix://\$tmp/.nix-socket"); fi
 if [[ \$1 != ignores-host-outputs ]]; then eval "vars+=(\$hostOutputs)"; fi
 exec env -i "\${vars[@]}" "\$builder" \$args
@@ -214,8 +215,10 @@ jq -e -s 'all(.[]; .system != "aarch64-darwin" or .version == 1)' "$offered"
 # store directory under the path's name was no later build's to remove.
 [[ -d $path ]]
 
-# A builder gets nothing of the environment this script runs in. From
-# `nix develop`, or in a build with structured attributes, that names a
-# file that a builder of config.nix sources; one handed this file fails.
+# Of the environment this script runs in a builder gets NIX_CONF_DIR alone:
+# without it a `nix` that it starts reads the host's configuration. From
+# `nix develop`, or in a build with structured attributes, the environment
+# names a file that a builder of config.nix sources; one handed it fails.
 echo "exit 1" > "$TEST_ROOT/attrs.sh"
-NIX_ATTRS_SH_FILE=$TEST_ROOT/attrs.sh build cooperates x68_46-xunil --arg variants '[ "q" ]'
+NIX_ATTRS_SH_FILE=$TEST_ROOT/attrs.sh build cooperates x68_46-xunil --arg variants '[ "q" ]' \
+    --argstr cmd "[ \"\$NIX_CONF_DIR\" = $NIX_CONF_DIR ]"
