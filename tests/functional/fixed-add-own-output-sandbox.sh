@@ -3,8 +3,9 @@
 source common.sh
 
 # A fixed-output derivation whose builder adds its own output to the store,
-# built in a sandbox. What the add made valid is the build's output; it is not
-# put where the builder writes its output.
+# built in a sandbox. What the add made valid is the build's output: it is not
+# put where the builder writes its output, and what a builder left there is
+# not moved over it.
 
 requireSandboxSupport
 
@@ -29,8 +30,10 @@ ownFile() {
 }
 ownFile 0
 grepQuiet "$out" "$HOOK_DEST"
-# The builder fails after its add: the path keeps its bytes.
+# The builder fails after its add: the path keeps its bytes,
 ownFile 1 --arg fail true
+# also when the builder had written other bytes to $out.
+ownFile 1 --arg fail true --arg other true
 
 # The builder makes $out itself as well, after its add or before it.
 for case in "after nar" "before dump"; do
