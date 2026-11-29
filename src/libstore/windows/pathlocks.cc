@@ -101,6 +101,9 @@ bool PathLocks::lockPaths(const std::set<std::filesystem::path> & paths, const s
 {
     assert(fds.empty());
 
+    if (wait)
+        refuseEnclosingLocks(paths);
+
     for (auto & path : paths) {
         checkInterrupt();
         std::filesystem::path lockPath = path;

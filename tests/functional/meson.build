@@ -173,6 +173,7 @@ suites = [
       'query-missing.sh',
       'read-only-store.sh',
       'readfile-context.sh',
+      'recursive-enclosing-lock.sh',
       'recursive.sh',
       'referrers.sh',
       'register-validity.sh',
