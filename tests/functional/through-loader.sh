@@ -7,7 +7,8 @@ source common.sh
 # its own program, which the default build hook runs. A copy outside the
 # installation tells it apart from the installed nix.
 nix=$(type -P nix)
-loader=$(head -c 4096 "$nix" | tr '\0' '\n' | grep -a -o -m1 '/[[:alnum:]/._+-]*/ld[-6][[:alnum:]._+-]*' || true)
+# (Without patchelf, on Linux, the test fails: it does not skip.)
+loader=$(patchelf --print-interpreter "$nix") || [[ $? != 127 || $(uname) != Linux ]]
 [[ -n $loader ]] || skipTest "no dynamic loader named in $nix (a static nix?)"
 copy=$TEST_ROOT/bin/nix
 mkdir -p "$TEST_ROOT/bin"
