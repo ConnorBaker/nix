@@ -85,6 +85,13 @@ basicDownloadTests
 export _NIX_FORCE_HTTP=1
 basicDownloadTests
 
+# A NAR info disk cache that cannot be opened must not cost the substituter.
+clearStore
+touch "$TEST_ROOT/not-a-directory"
+NIX_CACHE_HOME="$TEST_ROOT/not-a-directory/nix" nix-store --substituters "file://$cacheDir" --no-require-sigs -r "$outPath" 2>&1 | tee "$TEST_ROOT/log"
+grepQuiet "not using the NAR info disk cache" "$TEST_ROOT/log"
+[ -x "$outPath/program" ]
+
 
 # Test that multiple concurrent substitutions do only one download.
 clearStore

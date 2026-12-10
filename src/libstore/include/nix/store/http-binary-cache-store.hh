@@ -143,6 +143,12 @@ protected:
 
     void checkEnabled();
 
+    /**
+     * Go on without the NAR info disk cache, because using it just
+     * failed with `cause`.
+     */
+    void dropDiskCache(const Error & cause);
+
     bool fileExists(const std::string & path) override;
 
     void upsertFile(
