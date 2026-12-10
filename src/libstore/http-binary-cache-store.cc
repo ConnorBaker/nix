@@ -65,7 +65,24 @@ HttpBinaryCacheStore::HttpBinaryCacheStore(ref<Config> config, ref<FileTransfer>
     , fileTransfer{fileTransfer}
     , config{config}
 {
-    diskCache = NarInfoDiskCache::get(settings.getNarInfoDiskCacheSettings(), {.useWAL = settings.useSQLiteWAL});
+    /* The NAR info disk cache only saves requests. If it cannot be used
+       (say the disk is full), go on without it rather than fail to open
+       the store, since a substituter that fails to open is left out for
+       the rest of the process. */
+    try {
+        diskCache = NarInfoDiskCache::get(settings.getNarInfoDiskCacheSettings(), {.useWAL = settings.useSQLiteWAL});
+    } catch (Error & e) {
+        dropDiskCache(e);
+    }
+}
+
+void HttpBinaryCacheStore::dropDiskCache(const Error & cause)
+{
+    warn(
+        "not using the NAR info disk cache for '%s' because of this error: %s",
+        config->getHumanReadableURI(),
+        cause.msg());
+    diskCache = nullptr;
 }
 
 void HttpBinaryCacheStore::init()
@@ -75,18 +92,32 @@ void HttpBinaryCacheStore::init()
     // This matches what's used in Store::queryPathInfo() lookups
     auto cacheKey = config->getReference().render(/*withParams=*/false);
 
-    if (auto cacheInfo = diskCache->upToDateCacheExists(cacheKey)) {
-        config->wantMassQuery.setDefault(cacheInfo->wantMassQuery);
-        config->priority.setDefault(cacheInfo->priority);
-    } else {
+    if (diskCache)
         try {
-            BinaryCacheStore::init();
-        } catch (UploadToHTTP &) {
-            throw Error("'%s' does not appear to be a binary cache", config->cacheUri.to_string());
+            if (auto cacheInfo = diskCache->upToDateCacheExists(cacheKey)) {
+                config->wantMassQuery.setDefault(cacheInfo->wantMassQuery);
+                config->priority.setDefault(cacheInfo->priority);
+                return;
+            }
+        } catch (Error & e) {
+            dropDiskCache(e);
         }
-        diskCache->createCache(
-            cacheKey, config->storeDir, {.wantMassQuery = config->wantMassQuery, .priority = config->priority});
+
+    try {
+        BinaryCacheStore::init();
+    } catch (UploadToHTTP &) {
+        throw Error("'%s' does not appear to be a binary cache", config->cacheUri.to_string());
     }
+
+    /* Lookups need the cache entry, so a store whose entry could not be
+       made must not use the disk cache at all. */
+    if (diskCache)
+        try {
+            diskCache->createCache(
+                cacheKey, config->storeDir, {.wantMassQuery = config->wantMassQuery, .priority = config->priority});
+        } catch (Error & e) {
+            dropDiskCache(e);
+        }
 }
 
 StorePaths HttpBinaryCacheStore::topoSortPaths(const StorePathSet & paths)
