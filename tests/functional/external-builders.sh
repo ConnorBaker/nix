@@ -9,14 +9,15 @@ needLocalStore "'--external-builders' can’t be used with the daemon"
 expr="$TEST_ROOT/expr.nix"
 cat > "$expr" <<EOF
 with import ${config_nix};
-mkDerivation {
+{ attrs ? { } }:
+mkDerivation ({
   name = "external";
   system = "x68_46-xunil";
   buildCommand = ''
     echo xyzzy
     printf foo > \$out
   '';
-}
+} // attrs)
 EOF
 
 drvPath="$(nix-instantiate "$expr")"
@@ -36,7 +37,8 @@ args="\$(jq -r '.args | join(" ")' < "\$2")"
 export buildCommand="\$(jq -r .env.buildCommand < "\$2")"
 export out="\$(jq -r .env.out < "\$2")"
 [[ \$system = x68_46-xunil ]]
-[[ "\$(jq -r .drvPath < "\$2")" = ${drvPath@Q} ]]
+jq -r .drvPath < "\$2" > "$TEST_ROOT/drvPath"
+jq .sandboxed < "\$2" > "$TEST_ROOT/sandboxed"
 
 printf "\2\n"
 
@@ -52,6 +54,20 @@ nix build -L --file "$expr" --out-link "$TEST_ROOT/result" \
   --external-builders "[{\"systems\": [\"x68_46-xunil\"], \"args\": [\"bla\"], \"program\": \"$external_builder\"}]"
 
 [[ $(cat "$TEST_ROOT/result") = foobar ]]
+[[ $(cat "$TEST_ROOT/drvPath") = "$drvPath" ]]
+[[ $(cat "$TEST_ROOT/sandboxed") = true ]]
+
+nix build -L --file "$expr" --arg attrs '{ outputHash = "sha256-w6uP8Tcg6K2QR905Rms8iXTlksL6OD1KOWBxTK7wxPI="; }' --no-link \
+  --extra-experimental-features external-builders \
+  --external-builders "[{\"systems\": [\"x68_46-xunil\"], \"args\": [\"bla\"], \"program\": \"$external_builder\"}]"
+
+[[ $(cat "$TEST_ROOT/sandboxed") = false ]]
+
+nix build -L --file "$expr" --arg attrs '{ __impure = true; }' --no-link \
+  --extra-experimental-features 'external-builders ca-derivations impure-derivations' \
+  --external-builders "[{\"systems\": [\"x68_46-xunil\"], \"args\": [\"bla\"], \"program\": \"$external_builder\"}]"
+
+[[ $(cat "$TEST_ROOT/sandboxed") = false ]]
 
 # A builder that is still starting must not hold up the others: here
 # neither of the first two builds' external builders finishes starting

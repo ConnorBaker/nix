@@ -699,6 +699,7 @@ public:
               "out": "/nix/store/2yx2prgx…-hello-2.12.2"
             },
             "realStoreDir": "/nix/store",
+            "sandboxed": true,
             "storeDir": "/nix/store",
             "system": "aarch64-linux",
             "tmpDir": "/private/tmp/nix-build-hello-2.12.2.drv-0/build",
@@ -723,6 +724,9 @@ public:
           A program that accepts a version 2 document must run the builder so that the location the builder writes as `outputs.<name>` is one that no other build can see or write.
           If it cannot, it must refuse the document.
           A program that knows only version 1 must refuse every other version: if it left an output where `outputs` says, the build would fail.
+
+          *sandboxed* is `false` for a [fixed-output](@docroot@/glossary.md#gloss-fixed-output-derivation) or [impure](@docroot@/glossary.md#gloss-impure-derivation) derivation, the ones Nix's sandbox gives network access, and `true` otherwise.
+          The [`sandbox`](#conf-sandbox) setting is not consulted: the external builder is the sandbox.
         )",
         {},   // aliases
         true, // document default
