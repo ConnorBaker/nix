@@ -61,6 +61,7 @@ struct ExternalDerivationBuilder : UnixDerivationBuilderImpl
         json.emplace("storeDir", store->storeDir);
         json.emplace("realStoreDir", store->getRealStoreDir().native());
         json.emplace("system", drv.platform);
+        json.emplace("sandboxed", derivationType.isSandboxed());
         {
             auto l = nlohmann::json::array();
             for (auto & i : inputPaths)
