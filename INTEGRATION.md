@@ -79,6 +79,7 @@ Merged `master` commit: `db565067731f12222be32699b46450c43d104cf6`
 | 55 | `nix-fix/recursive-kept-server-per-connection` | `8f0ebce896d7526a940140a74fd7f327ec647dd2` | A path that a build adds through recursive Nix is bound into the build's sandbox by a helper that a build child server forks (row 2). The thread of the build's connection had no server of its own, so every added path started one: an exec of Nix, a version exchange, a kill and a reap for each path. `processDaemonConnection()` now declares a server for the connection, as the goal loop does: the connection's first add starts it, later adds use it, and it ends with that function, in the thread that started it; a connection that adds nothing starts none. And `spawnBuildChild()` ends a server on every way out that did not read its reply, since the next call to a kept server would take the unread reply for its own; the goal loop never asked again after such a call, a connection's request loop reports the error to its client and goes on. Test `build-child-kept-server.sh`, which runs where the store is local, a sandbox can be made and the Nix under test is in the Nix store |  |  |
 | 56 | `nix-fix/fork-safety` | `87790eb6c75cdfb10b9b308975f38ac5dbcaa85c` | The branch's next commit (its parent is 9d1fed494b, merged as row 53), test only. The last build of `fork-alloc.sh` is sandboxed, its builder runs the Nix under test, and its sandbox gets the Nix store alone. The test now skips before that build unless `nix` is found under /nix/store, with the line that `linux-sandbox-floating.sh` and row 55's test have. In a development build that Nix is in the build directory, so where a sandbox can be made the builder would not find it; that failure was read, not run |  |  |
 | 57 | `nix-fix/substituter-without-narinfo-cache` | `fba6b58787859c3192007af0b9446b668bf2def4` | PENDING REVIEW. An HTTP or S3 binary cache store no longer fails to open when the NAR info disk cache cannot be opened, or its entry for the store cannot be read or made (say the disk is full): it warns and goes on without the disk cache. Before, `getDefaultSubstituters()` left such a store out of its list for the rest of the process, and a long-running process (a daemon worker) found no substituter for anything after the disk was freed. Test in `binary-cache.sh` (`NIX_CACHE_HOME` below a regular file). On upstream `master` db56506773 | Related: NixOS/nix PR 13965 (closed; retried failed opens instead) |  |
+| 58 | `nix-fix/external-builder-sandboxed` | `02d01363b868e0b58464888bf6c1a05b4410bf02` | PENDING REVIEW. An external builder's `build.json` says whether the derivation is sandboxed (`derivationType.isSandboxed()`): `false` for a fixed-output or impure derivation, the ones Nix's sandbox gives a network. Before, a builder could only guess it from `env`, which the derivation's author writes. Test in `external-builders.sh` for an input-addressed, a fixed-output and an impure derivation. On upstream `master` db56506773; merges into `master` 0f0df1cfe9 without conflict | Related: DeterminateSystems/nix-src issue 294 |  |
 
 Resolutions, each described in its merge commit's message. For merges 49 to 56, "measured when the merge was
 made" (or "when the merges were made") means a run after the merge was committed and before the describe commit
@@ -673,6 +674,14 @@ written before the runs, and each says that the tree was not built when the merg
   upstream's key. Every other use of `diskCache` in the merged tree
   already checks it for null. Gated on the farm after the merge (see
   the branch's hand-over).
+- merge 58 (external-builder-sandboxed): three conflicts, with the keys
+  that earlier merges add to `build.json`. In
+  `external-derivation-builder.cc` and `local-settings.hh` both sides
+  are kept. In `external-builders.sh`, merge 21's builder asserted
+  `.drvPath` against the plain derivation, which the branch's
+  fixed-output and impure builds would fail; the builder now records
+  it and the test compares it after the first build. Gated on the farm after the
+  merge (see the branch's hand-over).
 
 Rows marked PENDING REVIEW or PENDING RE-REVIEW are merged for the gate;
 their reviews are not yet done, and this candidate is not pushed until
